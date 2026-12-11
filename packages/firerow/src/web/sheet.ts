@@ -5,6 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { CellError, decodeCell, encodeCell, encodeGuessed, FIELD_TYPES, formatHeader, guessCell, type Column } from '../codec.js';
 import { CONFLICT_START, computePlan, PlanError } from '../diff.js';
+import { isOpen, readConflicts, type SavedConflict } from '../conflicts.js';
 import { csvPath, snapshotPath } from '../paths.js';
 import type { Snapshot } from '../snapshot.js';
 import { readSnapshot } from '../snapshot.js';
@@ -29,12 +30,13 @@ export function loadSheet(root: string, segs: string[], projectId?: string): She
   const file = csvPath(root, segs);
   if (!fs.existsSync(file)) throw new Error(`${path.relative(root, file)} not found. Run ${cmd(`firerow pull ${segs.join('/')}`)} again.`);
   const bytes = fs.readFileSync(file);
-  return buildSheet(snap, parseCsv(bytes, path.relative(root, file)), {
+  const table = parseCsv(bytes, path.relative(root, file));
+  return buildSheet(snap, table, {
     collection: segs.join('/'), file: path.relative(root, file).split(path.sep).join('/'), projectId, hash: hashBytes(bytes),
-  });
+  }, readConflicts(root, segs).filter((c) => isOpen(table, c)));
 }
 
-export function buildSheet(snap: Snapshot, table: Table, about: Pick<Sheet, 'collection' | 'file' | 'projectId' | 'hash'>): Sheet {
+export function buildSheet(snap: Snapshot, table: Table, about: Pick<Sheet, 'collection' | 'file' | 'projectId' | 'hash'>, saved: SavedConflict[] = []): Sheet {
   const pulledType = new Map(snap.columns.map((c) => [c.field, c.type]));
   const columns: SheetColumn[] = table.columns.map((c) => {
     const bare = !!table.untyped?.has(c.field);
@@ -54,7 +56,16 @@ export function buildSheet(snap: Snapshot, table: Table, about: Pick<Sheet, 'col
   });
   for (const d of snap.docs) if (!inCsv.has(d.id)) rows.push({ id: d.id, cells: pulled[d.id], status: 'deleted' });
 
-  return { ...about, pulledAt: snap.pulledAt, partial: !!snap.partial, columns, rows, pulled };
+  // Each conflict's two values as cell text in its column (a value of another type comes out as JSON,
+  // which the editor flags until the column's type allows it).
+  const conflicts = saved.flatMap((c) => {
+    const col = columns.find((x) => x.field === c.field);
+    if (!col) return [];
+    const text = (v: SavedConflict['local']) => (col.guessed ? encodeGuessed(v) : encodeCell(v, col.type));
+    return [{ id: c.id, field: c.field, local: text(c.local), remote: text(c.remote) }];
+  });
+
+  return { ...about, pulledAt: snap.pulledAt, partial: !!snap.partial, columns, rows, pulled, conflicts };
 }
 
 /** The edited sheet as a Table, the way readCsv would read it once saved. */

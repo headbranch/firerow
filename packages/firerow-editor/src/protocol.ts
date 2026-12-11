@@ -37,7 +37,11 @@ export interface Sheet {
   pulled: Record<string, string[]>;
   /** Hash of the CSV file, to spot changes made by other programs. */
   hash: string;
+  /** Cells a merging pull marked as conflicts, with both values as cell text ("" = missing). */
+  conflicts: SheetConflict[];
 }
+
+export interface SheetConflict { id: string; field: string; local: string; remote: string }
 
 /** The sheet as the editor has it: only the rows that stay in the CSV, in order. */
 export interface SheetEdit {

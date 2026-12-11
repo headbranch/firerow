@@ -10,8 +10,8 @@ import { fieldNameError } from '@/model';
 import type { FieldType } from '@/protocol';
 import { useEditor } from '@/store';
 
-type Choice = FieldType | 'auto';
-const TYPES: { value: Choice; label: string }[] = [
+export type Choice = FieldType | 'auto';
+export const TYPES: { value: Choice; label: string }[] = [
   { value: 'string', label: 'string' }, { value: 'number', label: 'number' }, { value: 'boolean', label: 'boolean' },
   { value: 'timestamp', label: 'timestamp' }, { value: 'geopoint', label: 'geopoint' }, { value: 'reference', label: 'reference' },
   { value: 'array', label: 'array' }, { value: 'map', label: 'map' }, { value: 'auto', label: 'auto (guess each value)' },

@@ -3,7 +3,11 @@
 // '""' is an empty string, and "null" is null (except in plain text columns).
 import type { FieldType, Problem, Sheet, SheetColumn, SheetEdit } from './protocol.js';
 
-export interface Col extends SheetColumn {}
+export interface Col extends SheetColumn {
+  /** The field's name and type as pulled (undefined for a field added since). */
+  pulledField?: string;
+  pulledType?: FieldType;
+}
 
 export interface Row {
   /** Stable key for the editor; ids can be blank or change on new rows. */
@@ -28,7 +32,7 @@ export class Model {
   version = 0;
 
   load(sheet: Sheet): void {
-    this.cols = sheet.columns.map((c) => ({ ...c }));
+    this.cols = sheet.columns.map((c) => ({ ...c, pulledField: c.isNew ? undefined : c.field, pulledType: c.isNew ? undefined : c.type }));
     this.rows = sheet.rows.map((r) => ({
       key: this.nextKey++, id: r.id, cells: [...r.cells], status: r.status,
       pulled: r.status !== 'new' ? sheet.pulled[r.id] : undefined,
@@ -59,14 +63,35 @@ export class Model {
     return op.label;
   }
 
+  private batching?: Op[];
+
   private run(op: Op): void {
     op.redo();
+    if (this.batching) { this.batching.push(op); return; }
+    this.record(op);
+  }
+
+  private record(op: Op): void {
     // A change after an undo drops what could be redone; if the saved state was there, it can't come back.
     if (this.savedAt > this.at) this.savedAt = -1;
     this.history.length = this.at;
     this.history.push(op);
     this.at++;
     this.version++;
+  }
+
+  /** Make every change `fn` makes one step for undo. */
+  batch(label: string, fn: () => void): void {
+    if (this.batching) { fn(); return; }
+    const ops: Op[] = [];
+    this.batching = ops;
+    try { fn(); } finally { this.batching = undefined; }
+    if (!ops.length) return;
+    this.record({
+      label,
+      redo: () => { for (const o of ops) o.redo(); },
+      undo: () => { for (const o of [...ops].reverse()) o.undo(); },
+    });
   }
 
   row(key: number): Row | undefined { return this.rows.find((r) => r.key === key); }
@@ -125,6 +150,40 @@ export class Model {
       undo: () => {
         this.cols.pop();
         for (const r of this.rows) { r.cells.pop(); r.pulled?.pop(); }
+      },
+    });
+  }
+
+  /** Rename a field: in the CSV, the column's header. */
+  renameColumn(col: number, field: string): void {
+    const c = this.cols[col];
+    const before = c.field;
+    if (before === field) return;
+    this.run({ label: 'rename field', redo: () => { c.field = field; }, undo: () => { c.field = before; } });
+  }
+
+  /** Change a field's type. Cells keep their text; ones that don't fit the new type get flagged. */
+  setColumnType(col: number, type: FieldType | 'auto'): void {
+    const c = this.cols[col];
+    const before = { type: c.type, bare: c.bare, guessed: c.guessed };
+    const after = type === 'auto' ? { type: 'string' as const, bare: true, guessed: true } : { type, bare: false, guessed: false };
+    if (before.type === after.type && before.guessed === after.guessed) return;
+    this.run({ label: 'change type', redo: () => Object.assign(c, after), undo: () => Object.assign(c, before) });
+  }
+
+  /** Take a column out of the sheet (only fields added since the pull). */
+  removeColumn(col: number): void {
+    const c = this.cols[col];
+    const saved = this.rows.map((r) => ({ r, cell: r.cells[col], pulled: r.pulled?.[col] }));
+    this.run({
+      label: 'remove field',
+      redo: () => {
+        this.cols.splice(col, 1);
+        for (const r of this.rows) { r.cells.splice(col, 1); r.pulled?.splice(col, 1); }
+      },
+      undo: () => {
+        this.cols.splice(col, 0, c);
+        for (const { r, cell, pulled } of saved) { r.cells.splice(col, 0, cell); if (r.pulled) r.pulled.splice(col, 0, pulled ?? ''); }
       },
     });
   }

@@ -25,7 +25,12 @@ export function Changes() {
 
   if (s.changesOpen) {
     for (const m of s.problems.general) add('!', '', '', m);
-    s.model.cols.forEach((c, j) => { if (c.isNew) add('+', '', c.field, `new field (${typeLabel(c)})`, () => s.reveal(undefined, j)); });
+    s.model.cols.forEach((c, j) => {
+      const go = () => s.reveal(undefined, j);
+      if (c.isNew) add('+', '', c.field, `new field (${typeLabel(c)})`, go);
+      if (c.pulledField && c.pulledField !== c.field) add('~', '', c.field, `field renamed from ${c.pulledField}`, go);
+      if (c.pulledType && (c.pulledType !== c.type || c.guessed)) add('~', '', c.field, `type ${c.pulledType} → ${typeLabel(c)}`, go);
+    });
     for (const r of s.model.rows) {
       const who = r.id || '(new)';
       const go = (col: number, row: Row = r) => () => s.reveal(row, col);
@@ -64,6 +69,7 @@ export function Changes() {
           <span className="text-xs text-muted-foreground">{summary}</span>
         </div>
         {n > 0 && <Badge variant="destructive">{n} to fix</Badge>}
+        <ConflictBar />
         <span className="flex-1" />
         <AlertDialog>
           <AlertDialogTrigger asChild>
@@ -76,7 +82,7 @@ export function Changes() {
             </AlertDialogHeader>
             <AlertDialogFooter>
               <AlertDialogCancel>Keep editing</AlertDialogCancel>
-              <AlertDialogAction className="bg-destructive text-white hover:bg-destructive/90" onClick={() => void s.load('Unsaved edits thrown away.')}>Discard</AlertDialogAction>
+              <AlertDialogAction variant="destructive" onClick={() => void s.load('Unsaved edits thrown away.')}>Discard</AlertDialogAction>
             </AlertDialogFooter>
           </AlertDialogContent>
         </AlertDialog>
@@ -114,4 +120,18 @@ function describePlan(p: PlanSummary): string {
   if (p.renames.length) text += ` Renamed: ${p.renames.map((r) => `${r.from} → ${r.to}`).join(', ')}.`;
   if (p.droppedColumns.length) text += ` Columns removed from the CSV (left in Firestore unless you push with --delete-fields): ${p.droppedColumns.join(', ')}.`;
   return text + ' Same as firerow status.';
+}
+
+/** Resolve every merge conflict at once. */
+function ConflictBar() {
+  const s = useEditor();
+  const open = s.openConflicts().length;
+  if (!open) return null;
+  return (
+    <span className="flex items-center gap-1 rounded-md border border-amber-300 bg-amber-50 py-0.5 pr-0.5 pl-2 text-xs text-amber-900">
+      {open} conflict{open === 1 ? '' : 's'} from the last pull:
+      <Button variant="ghost" size="sm" className="h-6 px-2 text-xs" onClick={() => s.resolveAll('local')}>keep all mine</Button>
+      <Button variant="ghost" size="sm" className="h-6 px-2 text-xs" onClick={() => s.resolveAll('remote')}>take all Firestore's</Button>
+    </span>
+  );
 }

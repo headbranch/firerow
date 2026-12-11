@@ -40,6 +40,7 @@ export function CellPanel({ gridBox }: { gridBox: RefObject<HTMLDivElement | nul
   const err = e.col === ID ? s.problems.row(r.key).join(' ') : s.problems.cell(r.key, e.col);
   const json = c && isJson(c);
   const pulled = c && r.status === 'kept' && r.pulled ? r.pulled[e.col] : undefined;
+  const conflict = s.conflict(r, e.col);
   const keep = (text: string) => () => s.commitEdit(true, text);
   // Buttons keep focus in the text box, so the edit stays open until one is clicked.
   const noFocus = (ev: React.MouseEvent) => ev.preventDefault();
@@ -60,6 +61,14 @@ export function CellPanel({ gridBox }: { gridBox: RefObject<HTMLDivElement | nul
           </Button>
         )}
       </div>
+
+      {conflict && (
+        <div className="flex flex-col gap-1.5 rounded-md border border-amber-300 bg-amber-50 p-2 text-xs">
+          <p className="text-amber-900">You changed this field, and so did someone in Firestore since your last pull. Pick the value to keep, or type another.</p>
+          <ConflictChoice label="Yours" text={conflict.local} onMouseDown={noFocus} onClick={keep(conflict.local)} />
+          <ConflictChoice label="Firestore's" text={conflict.remote} onMouseDown={noFocus} onClick={keep(conflict.remote)} />
+        </div>
+      )}
 
       {json && <JsonBox />}
 
@@ -93,6 +102,15 @@ export function CellPanel({ gridBox }: { gridBox: RefObject<HTMLDivElement | nul
       )}
       <p className="text-xs text-muted-foreground">{json ? 'Ctrl+Enter keeps · Esc undoes' : 'Enter keeps · Tab next · Esc undoes'}</p>
     </div>
+  );
+}
+
+function ConflictChoice({ label, text, ...props }: { label: string; text: string } & React.ComponentProps<'button'>) {
+  return (
+    <button type="button" className="flex items-center gap-2 rounded-md border bg-white px-2 py-1.5 text-left hover:border-primary hover:bg-accent" {...props}>
+      <span className="w-16 flex-none text-muted-foreground">{label}</span>
+      <span className={text === '' ? 'italic text-muted-foreground' : 'mono truncate'}>{text === '' ? 'missing (no such field)' : text}</span>
+    </button>
   );
 }
 

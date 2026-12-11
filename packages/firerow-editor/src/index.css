@@ -93,6 +93,17 @@
 .t th .type { margin-left: 6px; font-weight: 400; color: var(--faint); font-size: 11.5px; }
 .th-inner { display: flex; align-items: center; gap: 4px; }
 .th-label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.th-menu { display: flex; align-items: center; gap: 0; height: 30px; margin-left: -4px; padding: 0 4px; border-radius: 5px; text-align: left; cursor: pointer; white-space: nowrap; }
+.th-menu:hover, .th-menu[data-state="open"] { background: var(--accent); }
+.th-menu .name { flex: 0 1 auto; min-width: 28px; overflow: hidden; text-overflow: ellipsis; }
+.th-menu .type { flex: 0 100 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.th-menu .tag { flex: none; }
+.th-menu .sort-ico { flex: none; width: 13px; height: 13px; margin-left: 4px; color: var(--sel); }
+.th-menu .menu-ico { flex: none; width: 13px; height: 13px; margin-left: auto; padding-left: 2px; color: var(--faint); opacity: 0; }
+.th-menu:hover .menu-ico, .th-menu[data-state="open"] .menu-ico { opacity: 1; }
+.clear-sort { margin-left: 8px; font-size: 11px; font-weight: 500; color: var(--sel); cursor: pointer; }
+.clear-sort:hover { text-decoration: underline; }
+.chip.conflict { background: #FDECC8; color: #7A4B00; box-shadow: inset 0 0 0 1px #F2C46D; font-family: var(--font-sans); }
 .filter-btn { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 24px; border-radius: 5px; color: var(--faint); cursor: pointer; }
 .filter-btn:hover { background: var(--accent); color: var(--foreground); }
 .filter-btn.on { background: #E8EFFD; color: var(--sel); }
@@ -110,6 +121,8 @@
 .t tr.deleted td.cell > * { text-decoration: line-through; }
 .t td.error { background: var(--error-soft); box-shadow: inset 0 0 0 1px var(--error); }
 .t td.idcol.error { box-shadow: inset 0 0 0 1px var(--error), var(--shadow-l); }
+.t td.in-range { background: #E8EFFD; }
+.t td.in-range.changed { background: #E3E6D8; }
 .t td.sel { box-shadow: inset 0 0 0 2px var(--sel); }
 .t td.idcol.sel { box-shadow: inset 0 0 0 2px var(--sel), var(--shadow-l); }
 .t td.editing { padding: 0; box-shadow: inset 0 0 0 2px var(--sel); }

@@ -58,3 +58,12 @@ test('filters: each type offers the conditions that make sense, and checks the v
   assert.equal(filterError(col('number'), 'missing', ''), undefined);
   assert.equal(filterError(col('string'), 'eq', ''), 'Type a value to compare with.');
 });
+
+test('sorting: values in order, then null, then missing, in either direction', async () => {
+  const { sortCompare } = await import('../src/filters.ts');
+  const sorted = (c: Col, cells: string[], dir: 'asc' | 'desc') => [...cells].sort((a, b) => sortCompare(c, a, b, dir));
+  assert.deepEqual(sorted(col('number'), ['10', '', 'null', '9', '100', 'lots'], 'asc'), ['9', '10', '100', 'lots', 'null', '']);
+  assert.deepEqual(sorted(col('number'), ['10', '', 'null', '9', 'lots'], 'desc'), ['10', '9', 'lots', 'null', '']);
+  assert.deepEqual(sorted(col('string'), ['b', '""', 'a', '', 'null'], 'asc'), ['""', 'a', 'b', 'null', '']);
+  assert.deepEqual(sorted(col('timestamp'), ['2024-05-02T00:00:00Z', '2024-05-01T00:00:00Z'], 'asc'), ['2024-05-01T00:00:00Z', '2024-05-02T00:00:00Z']);
+});

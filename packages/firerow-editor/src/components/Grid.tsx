@@ -5,9 +5,10 @@ import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type 
 import { toast } from 'sonner';
 import { isChanged, type Col, type Row } from '@/model';
 import type { FieldType } from '@/protocol';
-import { ID, isJson, isNullable, store, typeLabel, useEditor } from '@/store';
+import { CONFLICT_START, ID, isJson, isNullable, store, useEditor, type Range } from '@/store';
 import { AddField } from './AddField';
 import { CellPanel } from './CellPanel';
+import { ColumnMenu } from './ColumnMenu';
 import { FilterPopover } from './FilterPopover';
 
 const ROW_H = 34;
@@ -19,8 +20,8 @@ const WIDTH: Record<FieldType, number> = {
   string: 190, number: 120, boolean: 110, null: 90, timestamp: 230, geopoint: 170,
   reference: 230, bytes: 160, array: 220, map: 240, any: 200,
 };
-/** Room for the name, the NEW tag and the type in the header. */
-export const colWidth = (c: Col) => Math.max(WIDTH[c.type], Math.min(340, c.field.length * 8 + (c.isNew ? 44 : 0) + 108));
+/** Room for the name, the NEW tag, the type, the sort arrow and the filter button in the header. */
+export const colWidth = (c: Col) => Math.max(WIDTH[c.type], Math.min(340, c.field.length * 8 + (c.isNew ? 44 : 0) + 124));
 
 export function Grid() {
   const s = useEditor();
@@ -85,15 +86,25 @@ export function Grid() {
       ArrowDown: [1, 0], ArrowUp: [-1, 0], ArrowRight: [0, 1], ArrowLeft: [0, -1],
       Home: [0, -999], PageDown: [page, 0], PageUp: [-page, 0],
     };
-    if (moves[e.key]) { e.preventDefault(); s.move(...moves[e.key]); return; }
+    if (moves[e.key]) {
+      e.preventDefault();
+      const [dr, dc] = moves[e.key];
+      // Ctrl+arrow jumps to the edge.
+      if (mod) s.move(dr && Math.sign(dr) * shown.length, dc && Math.sign(dc) * 999, e.shiftKey);
+      else s.move(dr, dc, e.shiftKey);
+      return;
+    }
     if (e.key === 'Tab') { e.preventDefault(); s.move(0, e.shiftKey ? -1 : 1); return; }
+    if (mod && e.key.toLowerCase() === 'a') { e.preventDefault(); s.selectAll(); return; }
+    if (mod && e.key.toLowerCase() === 'd') { e.preventDefault(); s.fillDown(); return; }
+    if (e.key === 'Escape' && s.range()) { e.preventDefault(); s.select(s.sel!.key, s.sel!.col, false); return; }
     const r = s.sel && model.row(s.sel.key);
     if (!r || !s.sel) return;
     const col = s.sel.col;
     if (e.key === 'Enter' || e.key === 'F2') { e.preventDefault(); s.startEdit(); return; }
     if ((e.key === 'Delete' || e.key === 'Backspace') && !mod) {
       e.preventDefault();
-      if (s.canEdit(r, col)) { s.setCell(r.key, col, ''); s.changed(); }
+      s.clearSelection();
       return;
     }
     if (e.key === ' ' && col !== ID && model.cols[col].type === 'boolean' && s.canEdit(r, col)) {
@@ -111,17 +122,39 @@ export function Grid() {
     if (typed && !s.editing) s.startEdit(typed);
   }
 
-  function onCellClick(r: Row, col: number) {
-    if (s.armed && s.sel?.key === r.key && s.sel.col === col && !s.editing) s.startEdit();
-    else s.select(r.key, col, false);
+  function onCellClick(r: Row, col: number, e: React.MouseEvent) {
+    if (e.shiftKey && s.sel) { s.select(r.key, col, false, true); return; }
+    if (s.armed && s.sel?.key === r.key && s.sel.col === col && !s.editing && !s.range()) s.startEdit();
+    else {
+      s.select(r.key, col, false);
+      // A conflict opens its choices at once.
+      if (s.conflict(r, col) && !s.editing) s.startEdit();
+    }
+  }
+
+  // Dragging across cells selects a block.
+  const dragging = useRef(false);
+  useEffect(() => {
+    const up = () => { dragging.current = false; };
+    window.addEventListener('mouseup', up);
+    return () => window.removeEventListener('mouseup', up);
+  }, []);
+  function onCellDown(r: Row, col: number, e: React.MouseEvent) {
+    if (e.button !== 0 || e.shiftKey || s.editing) return;
+    dragging.current = true;
+    if (!(s.sel?.key === r.key && s.sel.col === col)) { e.preventDefault(); s.select(r.key, col, false); s.armed = false; }
+  }
+  function onCellEnter(r: Row, col: number) {
+    if (dragging.current && s.sel && !(s.sel.key === r.key && s.sel.col === col)) s.select(r.key, col, false, true);
   }
 
   function onCopy(e: React.ClipboardEvent) {
-    if (s.editing || !s.sel) return;
-    const r = model.row(s.sel.key);
-    if (!r) return;
+    if (s.editing) return;
+    const sel = s.selection();
+    if (!sel) return;
     e.preventDefault();
-    e.clipboardData.setData('text/plain', s.sel.col === ID ? r.id : r.cells[s.sel.col]);
+    e.clipboardData.setData('text/plain', toTsv(sel.rows.map((r) => sel.cols.map((col) => s.cellText(r, col)))));
+    if (sel.rows.length * sel.cols.length > 1) toast(`Copied ${sel.rows.length} × ${sel.cols.length} cells.`);
   }
 
   function onPaste(e: React.ClipboardEvent) {
@@ -132,7 +165,17 @@ export function Grid() {
     const i0 = shown.findIndex((r) => r.key === s.sel!.key);
     const k0 = all.indexOf(s.sel.col);
     let skipped = 0, set = 0;
-    block.forEach((line, di) => {
+    // One value pasted over a selected block fills all of it.
+    const range = s.range();
+    if (range && block.length === 1 && block[0].length === 1) {
+      s.model.batch('paste', () => {
+        for (const r of range.rows) for (const col of range.cols) { if (s.canEdit(r, col)) { s.setCell(r.key, col, block[0][0]); set++; } else skipped++; }
+      });
+      s.changed();
+      if (skipped) toast(`Pasted into ${set} cell${set === 1 ? '' : 's'}; ${skipped} left as they were (deleted rows, or existing ids).`);
+      return;
+    }
+    s.model.batch('paste', () => block.forEach((line, di) => {
       const r = shown[i0 + di];
       line.forEach((v, dk) => {
         const col = all[k0 + dk];
@@ -140,15 +183,17 @@ export function Grid() {
         s.setCell(r.key, col, v);
         set++;
       });
-    });
+    }));
     s.changed();
     if (skipped) toast(`Pasted ${set} cell${set === 1 ? '' : 's'}; ${skipped} didn't fit (past the last row or column, deleted rows, or existing ids).`);
   }
 
+  const range = s.range();
+  const handlers = { onCellClick, onCellDown, onCellEnter };
   const rows: ReactNode[] = [];
   for (let i = first; i < last; i++) {
     const r = shown[i];
-    rows.push(<GridRow key={r.key} r={r} index={i} cols={cols} onCellClick={onCellClick} />);
+    rows.push(<GridRow key={r.key} r={r} index={i} cols={cols} range={range} {...handlers} />);
   }
 
   return (
@@ -174,17 +219,14 @@ export function Grid() {
           <thead>
             <tr>
               <th className="gutter" aria-label="Actions" />
-              <th className="idcol" scope="col"><span className="name">_id</span><span className="type">id</span></th>
+              <th className="idcol" scope="col"><span className="name">_id</span><span className="type">id</span>{s.sort && <button type="button" className="clear-sort" onClick={() => s.setSort(undefined)} title="Show rows in the CSV's order">unsort</button>}</th>
               {cols.map((j) => {
                 const c = model.cols[j];
                 return (
-                  <th key={j} scope="col" title={`${c.field} · ${c.guessed ? 'each value\'s type is guessed' : c.type}`}>
+                  <th key={j} scope="col" title={`${c.field} · ${c.guessed ? 'each value\'s type is guessed' : c.type}`}
+                    aria-sort={s.sort?.field === c.field ? (s.sort.dir === 'asc' ? 'ascending' : 'descending') : undefined}>
                     <div className="th-inner">
-                      <span className="th-label">
-                        <span className="name">{c.field}</span>
-                        {c.isNew && <span className="tag new">new</span>}
-                        <span className="type">{typeLabel(c)}</span>
-                      </span>
+                      <ColumnMenu col={c} j={j} />
                       <FilterPopover col={c} />
                     </div>
                   </th>
@@ -224,10 +266,20 @@ function updateShadows(el: HTMLElement) {
   el.classList.toggle('shadow-r', el.scrollLeft + el.clientWidth < el.scrollWidth - 1);
 }
 
-function GridRow({ r, index, cols, onCellClick }: { r: Row; index: number; cols: number[]; onCellClick: (r: Row, col: number) => void }) {
+type CellHandler = (r: Row, col: number, e: React.MouseEvent) => void;
+
+function GridRow({ r, index, cols, range, onCellClick, onCellDown, onCellEnter }: {
+  r: Row; index: number; cols: number[]; range?: Range; onCellClick: CellHandler; onCellDown: CellHandler; onCellEnter: (r: Row, col: number) => void;
+}) {
   const s = useEditor();
   const rowProblems = s.problems.row(r.key);
   const sel = (col: number) => s.sel?.key === r.key && s.sel.col === col;
+  const inRange = (col: number) => !!range && range.keys.has(r.key) && range.colSet.has(col);
+  const mouse = (col: number) => ({
+    onClick: (e: React.MouseEvent) => onCellClick(r, col, e),
+    onMouseDown: (e: React.MouseEvent) => onCellDown(r, col, e),
+    onMouseEnter: () => onCellEnter(r, col),
+  });
   const editing = (col: number) => s.editing?.key === r.key && s.editing.col === col;
   const act = r.status === 'deleted' ? 'Restore this document' : r.status === 'new' ? 'Remove this new document' : 'Delete this document';
 
@@ -245,11 +297,11 @@ function GridRow({ r, index, cols, onCellClick }: { r: Row; index: number; cols:
         </button>
       </td>
       <td
-        className={cls('idcol cell', r.status === 'new' && 'editable', rowProblems.length > 0 && 'error', sel(ID) && 'sel', editing(ID) && 'editing')}
+        className={cls('idcol cell', r.status === 'new' && 'editable', rowProblems.length > 0 && 'error', inRange(ID) && 'in-range', sel(ID) && 'sel', editing(ID) && 'editing')}
         title={rowProblems.join('\n') || undefined}
-        aria-selected={sel(ID) || undefined}
+        aria-selected={sel(ID) || inRange(ID) || undefined}
         data-col={ID}
-        onClick={() => onCellClick(r, ID)}
+        {...mouse(ID)}
         onDoubleClick={() => !s.editing && s.startEdit()}
       >
         {editing(ID) ? <CellInput mono /> : (
@@ -266,11 +318,11 @@ function GridRow({ r, index, cols, onCellClick }: { r: Row; index: number; cols:
         return (
           <td
             key={j}
-            className={cls('cell', isChanged(r, j) && 'changed', err && 'error', sel(j) && 'sel', isEd && 'editing')}
+            className={cls('cell', isChanged(r, j) && 'changed', err && 'error', inRange(j) && 'in-range', sel(j) && 'sel', isEd && 'editing')}
             title={err}
-            aria-selected={sel(j) || undefined}
+            aria-selected={sel(j) || inRange(j) || undefined}
             data-col={j}
-            onClick={() => onCellClick(r, j)}
+            {...mouse(j)}
             onDoubleClick={() => !s.editing && s.startEdit()}
           >
             {isEd ? <CellInput mono={c.type !== 'string'} /> : <Value c={c} text={r.cells[j]} />}
@@ -326,6 +378,7 @@ export function commitOnBlur() {
 
 function Value({ c, text }: { c: Col; text: string }) {
   if (text === '') return <span className="chip faint">missing</span>;
+  if (text.trimStart().startsWith(CONFLICT_START)) return <span className="chip conflict">conflict · choose a value</span>;
   if (text === '""' && (c.type === 'string' || c.guessed)) return <span className="chip" title="Empty text">""</span>;
   if (text.trim() === 'null' && isNullable(c)) return <span className="chip">null</span>;
   if (c.type === 'boolean') {
@@ -336,6 +389,12 @@ function Value({ c, text }: { c: Col; text: string }) {
 }
 
 const cls = (...parts: (string | false | undefined | null)[]) => parts.filter(Boolean).join(' ');
+
+/** Cells as tab-separated text, quoting the ones with tabs, line breaks or quotes (as spreadsheets do). */
+export function toTsv(rows: string[][]): string {
+  const cell = (t: string) => (/[\t\n\r"]/.test(t) ? `"${t.replace(/"/g, '""')}"` : t);
+  return rows.map((r) => r.map(cell).join('\t')).join('\n');
+}
 
 /** Tab-separated text as spreadsheets copy it, with "quoted" cells holding tabs or line breaks. */
 export function parseTsv(text: string): string[][] {

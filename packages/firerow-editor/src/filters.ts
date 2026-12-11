@@ -113,3 +113,29 @@ export function matches(c: Col, text: string, f: Filter): boolean {
 export function describe(c: Col, f: Filter): string {
   return needsValue(f.op) ? `${c.field} ${opLabel(c, f.op)} ${f.value}` : `${c.field} ${opLabel(c, f.op)}`;
 }
+
+// ---------- sorting ----------
+
+export interface Sort { field: string; dir: 'asc' | 'desc' }
+
+/**
+ * Order two cells of a column for sorting. Values come first, in order; then, whatever the direction,
+ * values that can't be compared with them (text in a number column, waiting to be fixed), null, and
+ * missing fields.
+ */
+export function sortCompare(c: Col, a: string, b: string, dir: Sort['dir']): number {
+  const rank = (t: string) => (t === '' ? 2 : cellValue(c, t) === undefined ? 1 : 0);
+  const ra = rank(a), rb = rank(b);
+  if (ra !== rb || ra > 0) return ra - rb;
+  const x = cellValue(c, a)!, y = cellValue(c, b)!;
+  let d = compare(c, x, y);
+  if (Number.isNaN(d)) {
+    // One side isn't a number (or a date): numbers first, then the rest as text.
+    const nx = Number.isNaN(c.type === 'timestamp' ? Date.parse(x) : asNumber(x));
+    const ny = Number.isNaN(c.type === 'timestamp' ? Date.parse(y) : asNumber(y));
+    // Values that aren't numbers (or dates) go after the rest in either direction, like null and missing.
+    if (nx !== ny) return nx ? 1 : -1;
+    d = x < y ? -1 : x > y ? 1 : 0;
+  }
+  return dir === 'asc' ? d : -d;
+}

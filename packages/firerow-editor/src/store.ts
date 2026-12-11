@@ -3,13 +3,19 @@
 import { useSyncExternalStore } from 'react';
 import { toast } from 'sonner';
 import { api, ApiError, Offline } from './api';
-import { matches, type Filter } from './filters';
-import { isChanged, Model, Problems, type Col, type Row } from './model';
-import type { FieldType, PlanSummary, Sheet } from './protocol';
+import { matches, sortCompare, type Filter, type Sort } from './filters';
+import { fieldNameError, isChanged, Model, Problems, type Col, type Row } from './model';
+import type { FieldType, PlanSummary, Sheet, SheetConflict } from './protocol';
 
 export const ID = -1; // the _id column
 
 export interface Editing { key: number; col: number; start: string; text: string }
+
+/** Start of a conflict marker a merging pull writes into a cell. */
+export const CONFLICT_START = '<<<<<<<';
+
+/** A block of selected cells: rows as shown, columns as shown (ID first). */
+export interface Range { rows: Row[]; cols: number[]; keys: Set<number>; colSet: Set<number> }
 
 export class EditorStore {
   model = new Model();
@@ -20,6 +26,11 @@ export class EditorStore {
   checking = false;
 
   sel?: { key: number; col: number };
+  /** Where a range selection started (Shift+arrows, Shift+click); the range runs to `sel`. */
+  anchor?: { key: number; col: number };
+  sort?: Sort;
+  /** Merge conflicts by "id\0field". */
+  conflicts = new Map<string, SheetConflict>();
   /** The selection came from the user (not the default one), so clicking it again edits. */
   armed = false;
   editing?: Editing;
@@ -52,7 +63,7 @@ export class EditorStore {
 
   /** Rows shown, after search and "changed rows only". */
   shown(): Row[] {
-    const key = `${this.model.version}|${this.q}|${this.onlyChanged}|${this.problems.count}|${this.checkSeq}|${JSON.stringify(this.filters)}`;
+    const key = `${this.model.version}|${this.q}|${this.onlyChanged}|${this.problems.count}|${this.checkSeq}|${JSON.stringify(this.filters)}|${JSON.stringify(this.sort)}`;
     if (key !== this.shownFor) {
       this.shownFor = key;
       const q = this.q.trim().toLowerCase();
@@ -63,6 +74,11 @@ export class EditorStore {
       this.shownCache = this.model.rows.filter((r) => (!this.onlyChanged || this.rowChanged(r))
         && filters.every(({ j, col, f }) => matches(col, r.cells[j], f))
         && (!q || r.id.toLowerCase().includes(q) || r.cells.some((c) => c.toLowerCase().includes(q))));
+      const j = this.sort ? this.model.cols.findIndex((c) => c.field === this.sort!.field) : -1;
+      if (j >= 0) {
+        const col = this.model.cols[j], dir = this.sort!.dir;
+        this.shownCache = [...this.shownCache].sort((a, b) => sortCompare(col, a.cells[j], b.cells[j], dir));
+      }
     }
     return this.shownCache;
   }
@@ -82,8 +98,10 @@ export class EditorStore {
 
   // ---------- selection and editing ----------
 
-  select(key: number, col: number, scroll = true): void {
+  select(key: number, col: number, scroll = true, extend = false): void {
     if (this.editing && (this.editing.key !== key || this.editing.col !== col)) this.commitEdit(false);
+    if (!extend || !this.sel) this.anchor = { key, col };
+    else if (!this.anchor) this.anchor = this.sel;
     this.sel = { key, col };
     this.armed = true;
     if (scroll) this.scrollSeq++;
@@ -91,7 +109,7 @@ export class EditorStore {
     if (!this.editing) this.focusGrid();
   }
 
-  move(dRow: number, dCol: number): void {
+  move(dRow: number, dCol: number, extend = false): void {
     const shown = this.shown();
     if (!shown.length) return;
     if (!this.sel) { this.select(shown[0].key, this.visibleCols()[0] ?? ID); return; }
@@ -99,9 +117,70 @@ export class EditorStore {
     let i = Math.max(0, shown.findIndex((r) => r.key === this.sel!.key));
     let k = Math.max(0, cols.indexOf(this.sel.col));
     k += dCol;
-    if (k >= cols.length) { k = 0; i++; } else if (k < 0) { k = cols.length - 1; i--; }
+    if (extend) k = Math.max(0, Math.min(cols.length - 1, k));
+    else if (k >= cols.length) { k = 0; i++; } else if (k < 0) { k = cols.length - 1; i--; }
     i = Math.max(0, Math.min(shown.length - 1, i + dRow));
-    this.select(shown[i].key, cols[k]);
+    this.select(shown[i].key, cols[k], true, extend);
+  }
+
+  /** The selected block, when more than one cell is selected. */
+  range(): Range | undefined {
+    if (!this.sel || !this.anchor || (this.sel.key === this.anchor.key && this.sel.col === this.anchor.col)) return undefined;
+    const shown = this.shown();
+    const cols = [ID, ...this.visibleCols()];
+    const i0 = shown.findIndex((r) => r.key === this.anchor!.key), i1 = shown.findIndex((r) => r.key === this.sel!.key);
+    const k0 = cols.indexOf(this.anchor.col), k1 = cols.indexOf(this.sel.col);
+    if (i0 < 0 || i1 < 0 || k0 < 0 || k1 < 0) return undefined;
+    const rows = shown.slice(Math.min(i0, i1), Math.max(i0, i1) + 1);
+    const picked = cols.slice(Math.min(k0, k1), Math.max(k0, k1) + 1);
+    return { rows, cols: picked, keys: new Set(rows.map((r) => r.key)), colSet: new Set(picked) };
+  }
+
+  /** Select every shown cell. */
+  selectAll(): void {
+    const shown = this.shown();
+    const cols = [ID, ...this.visibleCols()];
+    if (!shown.length) return;
+    this.anchor = { key: shown[0].key, col: ID };
+    this.sel = { key: shown[shown.length - 1].key, col: cols[cols.length - 1] };
+    this.emit();
+  }
+
+  /** The selected cells, or just the selected one. */
+  selection(): { rows: Row[]; cols: number[] } | undefined {
+    const r = this.range();
+    if (r) return r;
+    const row = this.sel && this.model.row(this.sel.key);
+    return row ? { rows: [row], cols: [this.sel!.col] } : undefined;
+  }
+
+  cellText(r: Row, col: number): string { return col === ID ? r.id : r.cells[col]; }
+
+  /** Clear the selected cells (the fields are removed from those documents). */
+  clearSelection(): void {
+    const sel = this.selection();
+    if (!sel) return;
+    let skipped = 0;
+    this.model.batch('clear', () => {
+      for (const r of sel.rows) for (const col of sel.cols) {
+        if (this.canEdit(r, col)) this.setCell(r.key, col, ''); else skipped++;
+      }
+    });
+    this.changed();
+    if (skipped && sel.rows.length * sel.cols.length > 1) toast(`${skipped} cell${skipped === 1 ? '' : 's'} left as they were (deleted rows, or ids of existing documents).`);
+  }
+
+  /** Copy the top row of the selection down to the rest of it. */
+  fillDown(): void {
+    const r = this.range();
+    if (!r || r.rows.length < 2) { toast('Select cells in several rows first (Shift+arrows), then fill down.'); return; }
+    const top = r.rows[0];
+    this.model.batch('fill down', () => {
+      for (const row of r.rows.slice(1)) for (const col of r.cols) {
+        if (this.canEdit(row, col)) this.setCell(row.key, col, this.cellText(top, col));
+      }
+    });
+    this.changed();
   }
 
   startEdit(typed?: string): void {
@@ -168,6 +247,87 @@ export class EditorStore {
     if (this.editing) { this.editing = undefined; }
     if (redo ? this.model.redo() : this.model.undo()) this.changed();
     else this.emit();
+  }
+
+  setSort(sort?: Sort): void {
+    this.sort = sort;
+    this.emit();
+  }
+
+  /** Rename a field; filters, hidden columns and sorting follow it. */
+  renameField(col: number, name: string): string | undefined {
+    const c = this.model.cols[col];
+    if (name === c.field) return undefined;
+    const problem = fieldNameError(name, this.model.cols.filter((x) => x !== c));
+    if (problem) return problem;
+    const old = c.field;
+    this.model.renameColumn(col, name);
+    this.filters = this.filters.map((f) => (f.field === old ? { ...f, field: name } : f));
+    if (this.hidden.delete(old)) this.hidden.add(name);
+    if (this.sort?.field === old) this.sort = { ...this.sort, field: name };
+    this.changed();
+    return undefined;
+  }
+
+  /** Change a field's type; refused when it would change what cells mean. */
+  setFieldType(col: number, type: FieldType | 'auto'): void {
+    const c = this.model.cols[col];
+    // Guessing each value only applies to fields new since the pull; firerow reads a pulled field's bare header as text.
+    if (type === 'auto' && c.pulledField) { toast.error(`${c.field} came from Firestore, so its values can't be guessed. Pick a type, or "mixed" for values of several types.`); return; }
+    if (type === 'string') {
+      // In a text column the cell null is the word "null", so nulls would quietly become text.
+      const nulls = this.model.rows.filter((r) => r.status !== 'deleted' && r.cells[col].trim() === 'null').length;
+      if (nulls && (c.type !== 'string' || c.guessed)) {
+        toast.error(`${nulls} document${nulls === 1 ? ' has' : 's have'} null in ${c.field}, and a string column can't hold null (it would become the text "null"). Use "mixed" instead, or change those cells first.`);
+        return;
+      }
+    }
+    this.model.setColumnType(col, type);
+    this.changed();
+  }
+
+  /** Documents (not deleted) that have a field. */
+  countWithField(col: number): number {
+    return this.model.rows.filter((r) => r.status !== 'deleted' && r.cells[col] !== '').length;
+  }
+
+  /** Remove a field from every document; a field added since the pull just goes away. */
+  deleteField(col: number): void {
+    const c = this.model.cols[col];
+    if (!c.pulledField) {
+      this.filters = this.filters.filter((f) => f.field !== c.field);
+      if (this.sort?.field === c.field) this.sort = undefined;
+      this.model.removeColumn(col);
+      if (this.sel && this.sel.col >= this.model.cols.length) this.sel = { ...this.sel, col: this.model.cols.length - 1 };
+      this.anchor = this.sel;
+    } else {
+      this.model.batch('delete field', () => {
+        for (const r of this.model.rows) if (r.status !== 'deleted') this.model.setCell(r.key, col, '');
+      });
+    }
+    this.changed();
+  }
+
+  /** The merge conflict in a cell, while it's still marked. */
+  conflict(r: Row, col: number): SheetConflict | undefined {
+    if (col === ID || !r.cells[col]?.trimStart().startsWith(CONFLICT_START)) return undefined;
+    return this.conflicts.get(`${r.id}\0${this.model.cols[col].field}`);
+  }
+
+  /** Cells still marked as conflicts. */
+  openConflicts(): { r: Row; col: number; c: SheetConflict }[] {
+    const out: { r: Row; col: number; c: SheetConflict }[] = [];
+    if (!this.conflicts.size) return out;
+    for (const r of this.model.rows) r.cells.forEach((_, col) => { const c = this.conflict(r, col); if (c) out.push({ r, col, c }); });
+    return out;
+  }
+
+  /** Resolve every open conflict with one side. */
+  resolveAll(side: 'local' | 'remote'): void {
+    const open = this.openConflicts();
+    this.model.batch('resolve conflicts', () => { for (const { r, col, c } of open) this.model.setCell(r.key, col, c[side]); });
+    this.changed();
+    toast(`Resolved ${open.length} conflict${open.length === 1 ? '' : 's'} with ${side === 'local' ? 'your' : 'the Firestore'} value${open.length === 1 ? '' : 's'}.`);
   }
 
   setFilter(f: Filter): void {
@@ -268,6 +428,8 @@ export class EditorStore {
     this.sheet = sheet;
     this.hash = sheet.hash;
     this.model.load(sheet);
+    this.conflicts = new Map((sheet.conflicts ?? []).map((c) => [`${c.id}\0${c.field}`, c]));
+    this.anchor = undefined;
     this.editing = undefined;
     this.outside = false;
     for (const f of [...this.hidden]) if (!this.model.cols.some((c) => c.field === f)) this.hidden.delete(f);

@@ -81,7 +81,7 @@
 
 /* ---------- the grid ---------- */
 .grid-box { flex: 1 1 auto; min-height: 180px; display: flex; flex-direction: column; background: #fff; border: 1px solid var(--line); border-radius: 10px; overflow: hidden; }
-.grid { flex: 1; min-height: 0; overflow: auto; position: relative; outline: none; }
+.sheet-grid { flex: 1; min-height: 0; overflow: auto; position: relative; outline: none; }
 .sink { position: sticky; top: 0; left: 0; display: block; width: 1px; height: 0; margin: 0; padding: 0; border: 0; opacity: 0; resize: none; overflow: hidden; }
 .t { border-collapse: separate; border-spacing: 0; table-layout: fixed; }
 .t th { position: sticky; top: 0; z-index: 4; background: var(--head); height: 40px; padding: 0 10px; text-align: left; font-weight: 600; border-bottom: 1px solid var(--line); border-right: 1px solid var(--line-soft); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }

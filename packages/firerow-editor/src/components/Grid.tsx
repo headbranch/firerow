@@ -149,7 +149,7 @@ export function Grid() {
 
   return (
     <div className="grid-box">
-      <div ref={box} className="grid" aria-label="Documents" onCopy={onCopy} onPaste={onPaste}>
+      <div ref={box} className="sheet-grid" aria-label="Documents" onCopy={onCopy} onPaste={onPaste}>
         <textarea
           ref={sink}
           className="sink"

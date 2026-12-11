@@ -2,7 +2,7 @@
 // and the text shown in a CSV cell.
 import { Timestamp, GeoPoint, DocumentReference, Firestore } from 'firebase-admin/firestore';
 
-const FIELD_TYPES = [
+export const FIELD_TYPES = [
   'string', 'number', 'boolean', 'null', 'timestamp', 'geopoint',
   'reference', 'bytes', 'array', 'map', 'any',
 ] as const;

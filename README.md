@@ -41,11 +41,28 @@ to your project, so keep it out of version control (`init` adds it to `.gitignor
 | `log` | List recent pushes (offline). |
 | `revert` | [Undo](#undoing-a-push) a push — the latest one, or one from `log`. |
 | `create` | Start a new collection: `firerow create products "name:string,price:number"`. |
-| `edit` | Edit several collections in one sheet: `firerow edit "users/*/orders"`. |
+| `edit` | Edit several collections in one sheet: `firerow edit "users/*/orders"`. With `--web`, edit one collection in the [browser editor](#the-browser-editor). |
 | `export` | Collections as JSON. |
 | `untrack` | Stop tracking a collection locally (Firestore isn't touched). |
 
 `firerow <command> --help` lists each command's options.
+
+### The browser editor
+
+`firerow edit employees --web` opens a pulled collection in an editor that firerow serves on your
+own machine. It knows Firestore's types, so it doesn't do what spreadsheets do to your data:
+leading zeros and long numbers stay as typed, dates keep their nanoseconds, and a missing field,
+an empty string (`""`) and `null` stay three different things.
+
+- Click a cell and type, or press Enter, to edit it. Delete removes the field from the document.
+- Problems are marked in the cell as you go, and the changes list shows what `firerow status` would.
+- Add documents (with an id of your choice, or blank for an automatic one) and fields (with a value
+  for the existing documents, or none).
+- Save writes the CSV. Review it with `firerow status`, then `firerow push`, as usual.
+
+The editor listens only on `127.0.0.1`, and the link firerow prints carries a one-time key that
+only that run accepts. If another program changes the CSV while it's open, the editor reloads it,
+or, if you have unsaved edits, refuses to overwrite it. Press Ctrl+C in the terminal to stop it.
 
 Commands take one or more collections, separated by spaces (`firerow pull users staff`),
 including `*` patterns for subcollections (`"users/*/orders"`). With none, they act on everything
@@ -182,9 +199,10 @@ npm test                         # builds and runs the tests
 npm link --workspace firerow     # makes your local build available as `firerow`
 ```
 
-The repo is an npm workspace: the CLI is in `packages/firerow`, and the browser editor it will
-serve is in `packages/firerow-editor`. This README is copied into the CLI's npm package when it's
-packed.
+The repo is an npm workspace: the CLI is in `packages/firerow`, and the browser editor it serves
+is in `packages/firerow-editor` (plain TypeScript and DOM, no framework). Run `npm run build` after
+changing the editor; `firerow edit --web` serves the repo's build. When the CLI is packed, its
+`prepack` builds the editor and copies it into the package, along with this README.
 
 **Releasing:** `npm run release` runs the tests, asks for the version, then commits, tags and
 pushes. The tag triggers the [Publish workflow](.github/workflows/publish.yml), which publishes

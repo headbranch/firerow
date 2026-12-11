@@ -9,8 +9,9 @@ import { readSnapshot } from '../snapshot.js';
 import { readCsv, writeCsv } from '../table.js';
 import { parsePullArgs, resolveLocal } from '../targets.js';
 import { bold, cmd, dim, green, openFile, readKey, red, yellow } from '../ui.js';
+import { editWeb } from './web.js';
 
-export interface EditOptions { open?: boolean; wait?: boolean; app?: string; apply?: boolean; cancel?: boolean }
+export interface EditOptions { open?: boolean; wait?: boolean; app?: string; apply?: boolean; cancel?: boolean; web?: boolean; port?: string }
 
 const rel = (f: string) => path.relative(process.cwd(), f);
 
@@ -25,6 +26,11 @@ export async function edit(args: string[], opts: EditOptions): Promise<void> {
     const ok = apply(ws.root, session);
     if (!ok) process.exitCode = 1;
     return;
+  }
+  if (opts.port !== undefined && !opts.web) throw new Error('--port only works with --web.');
+  if (opts.web) {
+    if (opts.wait === false) throw new Error('--no-wait doesn\'t work with --web: the editor runs until you stop it.');
+    return editWeb(ws, args, opts);
   }
   if (session) {
     throw new Error(`An edit sheet is already open (${session.sheet}).\n`

@@ -28,13 +28,14 @@
 	},
 	"files": [
 		"dist/src",
-		"!dist/src/**/*.map"
+		"!dist/src/**/*.map",
+		"editor"
 	],
 	"scripts": {
 		"build": "tsc",
 		"test": "tsc && node --test dist/test/*.test.js",
 		"clean": "node -e \"require('fs').rmSync('dist', { recursive: true, force: true })\"",
-		"prepack": "node -e \"for (const f of ['README.md', 'LICENSE']) require('fs').copyFileSync('../../' + f, f)\"",
+		"prepack": "node scripts/prepack.mjs",
 		"prepublishOnly": "npm run clean && npm test"
 	},
 	"engines": {

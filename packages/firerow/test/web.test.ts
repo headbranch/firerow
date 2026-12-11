@@ -104,6 +104,10 @@ test('web: the server needs its token and host, and refuses to save over outside
 
     assert.equal((await get('/')).status, 200);
     assert.equal((await get('/../package.json')).status, 404);
+    assert.equal((await get('/%E0%A4%A')).status, 404);
+    // A rebuild while the server runs doesn't change the page it serves (it would talk to this server in a newer way).
+    fs.writeFileSync(path.join(assets, 'index.html'), '<!doctype html><title>rebuilt</title>');
+    assert.match(await (await get('/')).text(), /<title>t<\/title>/);
     assert.equal((await get('/api/sheet')).status, 401);
     assert.equal((await get('/api/sheet', { 'X-Firerow-Token': 'nope' })).status, 401);
     assert.equal((await post('/api/check', {}, { Origin: 'http://evil.example' })).status, 403);

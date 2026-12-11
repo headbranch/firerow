@@ -49,7 +49,9 @@ export function editorDir(): string {
 }
 
 export async function serveEditor(opts: ServeOptions): Promise<EditorServer> {
-  const assets = opts.assets ?? editorDir();
+  // Read the page's files once: rebuilding the editor while this runs mustn't hand the browser a
+  // page that talks to the server in a way this (older) server doesn't understand.
+  const assets = loadAssets(opts.assets ?? editorDir());
   const token = crypto.randomBytes(24).toString('base64url');
   const file = csvPath(opts.root, opts.segs);
   const name = opts.segs.join('/');
@@ -158,18 +160,28 @@ export async function serveEditor(opts: ServeOptions): Promise<EditorServer> {
   };
 }
 
-function serveAsset(res: http.ServerResponse, dir: string, pathname: string): void {
-  const rel = pathname === '/' ? 'index.html' : decodeURIComponent(pathname).replace(/^\/+/, '');
-  const full = path.resolve(dir, rel);
-  if (!full.startsWith(path.resolve(dir) + path.sep) || !TYPES[path.extname(full)] || !fs.existsSync(full) || !fs.statSync(full).isFile()) {
-    return send(res, 404, { error: 'Not found.' });
+/** The editor's files by served path ("index.html", "assets/index-abc.js"), only of the types we serve. */
+function loadAssets(dir: string): Map<string, Buffer> {
+  const files = new Map<string, Buffer>();
+  for (const entry of fs.readdirSync(dir, { recursive: true, withFileTypes: true })) {
+    if (!entry.isFile() || !TYPES[path.extname(entry.name)]) continue;
+    const full = path.join(entry.parentPath, entry.name);
+    files.set(path.relative(dir, full).split(path.sep).join('/'), fs.readFileSync(full));
   }
+  return files;
+}
+
+function serveAsset(res: http.ServerResponse, files: Map<string, Buffer>, pathname: string): void {
+  let rel: string;
+  try { rel = pathname === '/' ? 'index.html' : decodeURIComponent(pathname).replace(/^\/+/, ''); } catch { rel = ''; }
+  const body = files.get(rel);
+  if (!body) return send(res, 404, { error: 'Not found.' });
   res.writeHead(200, {
     ...SECURITY_HEADERS,
-    'Content-Type': TYPES[path.extname(full)],
+    'Content-Type': TYPES[path.extname(rel)],
     'Cache-Control': 'no-cache',
   });
-  res.end(fs.readFileSync(full));
+  res.end(body);
 }
 
 const SECURITY_HEADERS = {

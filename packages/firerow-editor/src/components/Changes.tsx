@@ -1,5 +1,5 @@
 // Changes since the pull, what push would do, and the Save / Discard buttons.
-import { ChevronDown, ChevronRight } from 'lucide-react';
+import { ChevronDown, ChevronUp } from 'lucide-react';
 import {
   AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, AlertDialogTrigger,
 } from '@/components/ui/alert-dialog';
@@ -52,6 +52,23 @@ export function Changes() {
 
   return (
     <section aria-labelledby="changes-title" className="flex-none rounded-xl border bg-card">
+      {/* The list opens above the bar, so Save stays put at the bottom. */}
+      {s.changesOpen && (
+        <ul id="change-list" className="max-h-[min(200px,24vh)] overflow-y-auto border-b px-1.5 pt-1.5 pb-1">
+          {items.map((it, i) => (
+            <li key={i}>
+              <button type="button" disabled={!it.go} onClick={it.go} className="flex w-full gap-2.5 rounded px-1.5 py-0.5 text-left text-[13px] hover:bg-muted disabled:cursor-default disabled:hover:bg-transparent">
+                <span className={`w-3 flex-none font-bold ${MARK_COLOR[it.mark]}`}>{it.mark}</span>
+                <span className="mono max-w-44 flex-none truncate">{it.who}</span>
+                <span className="mono flex-none text-muted-foreground">{it.field}</span>
+                <span className={`min-w-0 flex-1 truncate ${it.mark === '!' ? 'text-destructive' : ''}`}>{it.text}</span>
+              </button>
+            </li>
+          ))}
+          {total > items.length && <li className="px-1.5 text-xs text-muted-foreground">…and {(total - items.length).toLocaleString()} more. Use "Changed rows only" to see them in the grid.</li>}
+          {!total && <li className="px-1.5 text-xs text-muted-foreground">No changes since the pull.</li>}
+        </ul>
+      )}
       <div className="flex flex-wrap items-center gap-2 px-2.5 py-2">
         <Button
           variant="ghost"
@@ -62,7 +79,7 @@ export function Changes() {
           aria-label={s.changesOpen ? 'Hide the changes' : 'Show the changes'}
           onClick={() => { s.changesOpen = !s.changesOpen; s.emit(); }}
         >
-          {s.changesOpen ? <ChevronDown /> : <ChevronRight />}
+          {s.changesOpen ? <ChevronDown /> : <ChevronUp />}
         </Button>
         <div className="flex min-w-0 flex-col">
           <h2 id="changes-title" className="text-sm font-semibold">Changes since pull</h2>
@@ -88,22 +105,6 @@ export function Changes() {
         </AlertDialog>
         <Button title="Ctrl+S" disabled={!s.model.dirty || s.offline} onClick={() => void s.save()}>Save</Button>
       </div>
-      {s.changesOpen && (
-        <ul id="change-list" className="max-h-[min(200px,24vh)] overflow-y-auto border-t px-1.5 pt-1 pb-2">
-          {items.map((it, i) => (
-            <li key={i}>
-              <button type="button" disabled={!it.go} onClick={it.go} className="flex w-full gap-2.5 rounded px-1.5 py-0.5 text-left text-[13px] hover:bg-muted disabled:cursor-default disabled:hover:bg-transparent">
-                <span className={`w-3 flex-none font-bold ${MARK_COLOR[it.mark]}`}>{it.mark}</span>
-                <span className="mono max-w-44 flex-none truncate">{it.who}</span>
-                <span className="mono flex-none text-muted-foreground">{it.field}</span>
-                <span className={`min-w-0 flex-1 truncate ${it.mark === '!' ? 'text-destructive' : ''}`}>{it.text}</span>
-              </button>
-            </li>
-          ))}
-          {total > items.length && <li className="px-1.5 text-xs text-muted-foreground">…and {(total - items.length).toLocaleString()} more. Use "Changed rows only" to see them in the grid.</li>}
-          {!total && <li className="px-1.5 text-xs text-muted-foreground">No changes since the pull.</li>}
-        </ul>
-      )}
     </section>
   );
 }

@@ -5,3 +5,6 @@ dist/
 *-firebase-adminsdk-*.json
 *serviceAccount*.json
 *.tgz
+# Copied in from the repo root by prepack, for the npm package
+packages/firerow/README.md
+packages/firerow/LICENSE

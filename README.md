@@ -178,9 +178,13 @@ project id: `{ "projectId": "demo-my-project" }`.
 ```bash
 git clone https://github.com/headbranch/firerow.git && cd firerow
 npm install
-npm test       # builds and runs the tests
-npm link       # makes your local build available as `firerow`
+npm test                         # builds and runs the tests
+npm link --workspace firerow     # makes your local build available as `firerow`
 ```
+
+The repo is an npm workspace: the CLI is in `packages/firerow`, and the browser editor it will
+serve is in `packages/firerow-editor`. This README is copied into the CLI's npm package when it's
+packed.
 
 **Releasing:** `npm run release` runs the tests, asks for the version, then commits, tags and
 pushes. The tag triggers the [Publish workflow](.github/workflows/publish.yml), which publishes

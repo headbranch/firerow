@@ -24,16 +24,16 @@ jobs:
 
       - name: Check the tag matches package.json
         run: |
-          version="v$(node -p "require('./package.json').version")"
+          version="v$(node -p "require('./packages/firerow/package.json').version")"
           if [ "$version" != "$GITHUB_REF_NAME" ]; then
-            echo "::error::Tag $GITHUB_REF_NAME doesn't match package.json ($version)"
+            echo "::error::Tag $GITHUB_REF_NAME doesn't match packages/firerow/package.json ($version)"
             exit 1
           fi
 
       - run: npm ci
 
       # prepublishOnly does a clean build and runs the tests first.
-      - run: npm publish
+      - run: npm publish --workspace firerow
 
       - name: Create the GitHub release
         run: gh release create "$GITHUB_REF_NAME" --verify-tag --generate-notes

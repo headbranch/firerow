@@ -1,0 +1,8 @@
+{
+	"name": "firerow-editor",
+	"version": "0.4.0",
+	"private": true,
+	"description": "The browser editor that firerow serves locally for editing pulled collections.",
+	"license": "MIT",
+	"type": "module"
+}

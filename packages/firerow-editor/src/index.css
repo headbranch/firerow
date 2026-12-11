@@ -1,0 +1,131 @@
+@import "tailwindcss";
+@import "tw-animate-css";
+
+/* shadcn/ui theme (neutral, light). */
+:root {
+  --radius: 0.625rem;
+  --background: oklch(1 0 0);
+  --foreground: oklch(0.205 0 0);
+  --card: oklch(1 0 0);
+  --card-foreground: oklch(0.205 0 0);
+  --popover: oklch(1 0 0);
+  --popover-foreground: oklch(0.205 0 0);
+  --primary: oklch(0.546 0.245 262.881);
+  --primary-foreground: oklch(0.985 0 0);
+  --secondary: oklch(0.97 0 0);
+  --secondary-foreground: oklch(0.205 0 0);
+  --muted: oklch(0.97 0 0);
+  --muted-foreground: oklch(0.5 0.01 100);
+  --accent: oklch(0.96 0.003 100);
+  --accent-foreground: oklch(0.205 0 0);
+  --destructive: oklch(0.55 0.21 27);
+  --border: oklch(0.91 0.004 100);
+  --input: oklch(0.91 0.004 100);
+  --ring: oklch(0.546 0.245 262.881);
+
+  /* The grid's own colours. */
+  --page: #F7F7F5;
+  --line: #E4E4E0;
+  --line-soft: #EDEDE9;
+  --head: #FAFAF8;
+  --faint: #9A9A92;
+  --sel: #2563EB;
+  --changed: #FFF6D6;
+  --new: #EAF6EA;
+  --deleted: #F6F6F4;
+  --error-soft: #FDECEC;
+  --error: #B42318;
+  --mono: ui-monospace, "Cascadia Mono", "SF Mono", Menlo, Consolas, monospace;
+}
+
+@theme inline {
+  --font-sans: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --font-mono: var(--mono);
+  --radius-sm: calc(var(--radius) - 4px);
+  --radius-md: calc(var(--radius) - 2px);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) + 4px);
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+}
+
+@layer base {
+  * { @apply border-border outline-ring/50; }
+  html, body, #root { height: 100%; }
+  body { @apply bg-[var(--page)] text-foreground text-[13px] leading-snug; margin: 0; }
+}
+
+/* In a layer, so Tailwind utilities on the same element win. */
+@layer components {
+.mono { font-family: var(--mono); font-size: 12.5px; }
+.faint { color: var(--faint); }
+
+/* The page never scrolls; its sections do. */
+.shell { height: 100vh; min-height: 520px; overflow: hidden; display: flex; flex-direction: column; }
+
+/* ---------- the grid ---------- */
+.grid-box { flex: 1 1 auto; min-height: 180px; display: flex; flex-direction: column; background: #fff; border: 1px solid var(--line); border-radius: 10px; overflow: hidden; }
+.grid { flex: 1; min-height: 0; overflow: auto; position: relative; outline: none; }
+.sink { position: sticky; top: 0; left: 0; display: block; width: 1px; height: 0; margin: 0; padding: 0; border: 0; opacity: 0; resize: none; overflow: hidden; }
+.t { border-collapse: separate; border-spacing: 0; table-layout: fixed; }
+.t th { position: sticky; top: 0; z-index: 4; background: var(--head); height: 40px; padding: 0 10px; text-align: left; font-weight: 600; border-bottom: 1px solid var(--line); border-right: 1px solid var(--line-soft); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.t th .name { font-family: var(--mono); font-size: 12.5px; }
+.t th .type { margin-left: 6px; font-weight: 400; color: var(--faint); font-size: 11.5px; }
+.t td { height: 34px; padding: 0 10px; border-bottom: 1px solid var(--line-soft); border-right: 1px solid var(--line-soft); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; background: #fff; }
+.t tr.spacer td { padding: 0; border: 0; height: auto; }
+.t .gutter { position: sticky; left: 0; z-index: 2; padding: 0 6px; text-align: center; }
+.t .idcol { position: sticky; left: 40px; z-index: 2; box-shadow: inset -1px 0 0 var(--line), 6px 0 8px -6px rgba(0,0,0,.22); }
+.t .addcol { position: sticky; right: 0; z-index: 2; padding: 0; text-align: center; border-right: 0; box-shadow: inset 1px 0 0 var(--line), -6px 0 8px -6px rgba(0,0,0,.22); }
+.t th.gutter, .t th.idcol, .t th.addcol { z-index: 6; }
+.t td.addcol { border-bottom-color: transparent; }
+.t td.editable { cursor: text; }
+.t td.changed { background: var(--changed); }
+.t tr.new td { background: var(--new); }
+.t tr.deleted td { background: var(--deleted); color: var(--faint); }
+.t tr.deleted td.cell > * { text-decoration: line-through; }
+.t td.error { background: var(--error-soft); box-shadow: inset 0 0 0 1px var(--error); }
+.t td.idcol.error { box-shadow: inset 0 0 0 1px var(--error), 6px 0 8px -6px rgba(0,0,0,.22); }
+.t td.sel { box-shadow: inset 0 0 0 2px var(--sel); }
+.t td.idcol.sel { box-shadow: inset 0 0 0 2px var(--sel), 6px 0 8px -6px rgba(0,0,0,.22); }
+.t td.editing { padding: 0; box-shadow: inset 0 0 0 2px var(--sel); }
+.cell-input { outline: 0; background: #fff; }
+.t td .cell-input { width: 100%; height: 100%; border: 0; padding: 0 10px; background: transparent; }
+.val.num { display: block; text-align: right; }
+.tag { margin-left: 6px; padding: 1px 5px; border-radius: 4px; font: 600 10.5px var(--font-sans); text-transform: uppercase; letter-spacing: .04em; vertical-align: 1px; }
+.tag.new { background: #CFE8CF; color: #1F5A22; }
+.tag.deleted { background: #F8D7D5; color: #8F1D14; text-decoration: none; }
+.chip { display: inline-block; padding: 0 6px; border-radius: 4px; background: #EFEFEB; color: #4A4A44; font-family: var(--mono); font-size: 11.5px; line-height: 18px; }
+.chip.faint { background: transparent; border: 1px dashed #D6D6D0; color: var(--faint); font-family: var(--font-sans); font-style: italic; }
+.bool { display: inline-flex; align-items: center; gap: 6px; font-family: var(--mono); font-size: 12.5px; }
+.bool .box { width: 15px; height: 15px; border: 1.5px solid #B9B9B2; border-radius: 4px; display: inline-flex; align-items: center; justify-content: center; font-size: 11px; color: #fff; }
+.bool.on .box { background: var(--sel); border-color: var(--sel); }
+.row-act, .add-btn { display: inline-flex; align-items: center; justify-content: center; width: 26px; height: 26px; border-radius: 6px; color: var(--muted-foreground); cursor: pointer; }
+.row-act:hover { color: var(--error); background: var(--error-soft); }
+.t tr.deleted .row-act:hover { color: var(--sel); background: #E8EFFD; }
+.add-btn { width: 30px; height: 30px; border: 1px solid var(--line); background: #fff; }
+.add-btn:hover { background: var(--accent); color: var(--foreground); }
+.ghost-btn { display: inline-flex; align-items: center; gap: 4px; height: 30px; padding: 0 10px; border-radius: 6px; cursor: pointer; }
+.ghost-btn:hover { background: var(--accent); }
+
+/* Narrow screens: stack and let the page scroll. */
+@media (max-width: 760px) {
+  .shell { height: auto; overflow: visible; }
+  .grid-box { flex: none; height: 70vh; }
+}
+}

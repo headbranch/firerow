@@ -200,7 +200,7 @@ npm link --workspace firerow     # makes your local build available as `firerow`
 ```
 
 The repo is an npm workspace: the CLI is in `packages/firerow`, and the browser editor it serves
-is in `packages/firerow-editor` (plain TypeScript and DOM, no framework). Run `npm run build` after
+is in `packages/firerow-editor` (React, Vite and shadcn/ui, with its own grid). Run `npm run build` after
 changing the editor; `firerow edit --web` serves the repo's build. When the CLI is packed, its
 `prepack` builds the editor and copies it into the package, along with this README.
 

@@ -11,7 +11,7 @@ import type { Snapshot } from '../snapshot.js';
 import { readSnapshot } from '../snapshot.js';
 import { ID_COLUMN, parseCsv, rowsToCsv, type Table } from '../table.js';
 import { cmd } from '../ui.js';
-import type { CheckResult, Problem, Sheet, SheetColumn, SheetEdit, SheetRow } from './protocol.js';
+import type { CheckResult, Problem, Sheet, SheetColumn, SheetEdit, SheetPatch, SheetRow } from './protocol.js';
 
 export const hashBytes = (b: Buffer) => crypto.createHash('sha1').update(b).digest('hex');
 
@@ -78,29 +78,91 @@ export function editToTable(edit: SheetEdit): Table {
 }
 
 /** Check an edited sheet like `firerow push` would, pointing at the cell when a problem is in one. */
-export function checkEdit(snap: Snapshot, edit: SheetEdit): CheckResult {
+/** What's wrong with one cell's text in a column, if anything. */
+function cellProblem(text: string, type: Column['type'], guessed: boolean): string | undefined {
+  if (text === '') return undefined;
+  if (text.trimStart().startsWith(CONFLICT_START)) return 'Unresolved conflict from a merging pull: pick the value you want.';
+  try {
+    if (guessed) guessCell(text);
+    else decodeCell(text, type);
+    return undefined;
+  } catch (e) {
+    if (e instanceof CellError) return capitalize(e.message) + '.';
+    throw e;
+  }
+}
+
+/**
+ * A sheet the editor loaded, kept so edits can be sent as patches, with each column's cell problems
+ * worked out once per type (a check then only decodes the cells that changed).
+ */
+export class BaseSheet {
+  private problems = new Map<string, Map<number, string>>();
+  constructor(readonly columns: SheetEdit['columns'], readonly rows: SheetEdit['rows']) {}
+
+  static of(sheet: Sheet): BaseSheet {
+    return new BaseSheet(
+      sheet.columns.map((c) => ({ field: c.field, type: c.type, bare: c.bare })),
+      sheet.rows.filter((r) => r.status !== 'deleted').map((r) => ({ id: r.id, cells: r.cells })),
+    );
+  }
+
+  /** Problems in a loaded column's cells read as `type`, by row. */
+  cellProblems(col: number, type: Column['type'], guessed: boolean): Map<number, string> {
+    const key = `${col}\0${type}\0${guessed}`;
+    let found = this.problems.get(key);
+    if (!found) {
+      found = new Map();
+      this.rows.forEach((r, i) => { const m = cellProblem(r.cells[col], type, guessed); if (m) found!.set(i, m); });
+      this.problems.set(key, found);
+    }
+    return found;
+  }
+}
+
+/** Rows a patch took unchanged from its base, by row: the base row's index, or -1. */
+export interface Reuse { base: BaseSheet; from: number[]; baseRow: Int32Array }
+
+/** Turn a patch back into the whole sheet. */
+export function expandPatch(base: BaseSheet, patch: SheetPatch): { edit: SheetEdit; reuse: Reuse } {
+  const n = patch.columns.length;
+  if (patch.from.length !== n || patch.from.some((f) => !Number.isInteger(f) || f < -1 || f >= base.columns.length)) throw new BadRequest('The patch\'s columns don\'t match.');
+  const rows: SheetEdit['rows'] = [];
+  const baseRow: number[] = [];
+  for (const part of patch.rows) {
+    if (Array.isArray(part)) {
+      const [start, count] = part;
+      if (!Number.isInteger(start) || !Number.isInteger(count) || start < 0 || count < 1 || start + count > base.rows.length) throw new BadRequest('The patch points at rows that aren\'t there.');
+      for (let i = start; i < start + count; i++) {
+        const b = base.rows[i];
+        rows.push({ id: b.id, cells: patch.from.map((f) => (f < 0 ? '' : b.cells[f])) });
+        baseRow.push(i);
+      }
+    } else {
+      rows.push(part);
+      baseRow.push(-1);
+    }
+  }
+  return { edit: { columns: patch.columns, rows }, reuse: { base, from: patch.from, baseRow: Int32Array.from(baseRow) } };
+}
+
+export function checkEdit(snap: Snapshot, edit: SheetEdit, reuse?: Reuse): CheckResult {
   const problems: Problem[] = [...checkShape(edit)];
   if (problems.length) return { problems };
 
   const pulledType = new Map(snap.columns.map((c) => [c.field, c.type]));
+  const guessed = edit.columns.map((c) => c.bare && !pulledType.has(c.field));
+  // For rows taken unchanged from the base, look the cell's problem up instead of decoding it again.
+  const known = reuse && edit.columns.map((c, col) => (reuse.from[col] < 0 ? undefined : reuse.base.cellProblems(reuse.from[col], c.type, guessed[col])));
   edit.rows.forEach((r, row) => {
     const id = r.id.trim();
     if (id === '.' || id === '..') problems.push({ row, message: `Document id "${id}" isn't allowed.` });
     else if (/^__.*__$/.test(id)) problems.push({ row, message: `Ids like "${id}" are reserved by Firestore.` });
     else if (id.includes('/')) problems.push({ row, message: `Document id "${id}" can't contain "/".` });
+    const b = reuse ? reuse.baseRow[row] : -1;
     r.cells.forEach((text, col) => {
-      const c = edit.columns[col];
-      if (text.trimStart().startsWith(CONFLICT_START)) {
-        problems.push({ row, col, message: 'Unresolved conflict from a merging pull: pick the value you want.' });
-        return;
-      }
-      try {
-        if (c.bare && !pulledType.has(c.field)) guessCell(text);
-        else decodeCell(text, c.type);
-      } catch (e) {
-        if (e instanceof CellError) problems.push({ row, col, message: capitalize(e.message) + '.' });
-        else throw e;
-      }
+      const message = b >= 0 ? (known![col] ? known![col]!.get(b) : undefined) : cellProblem(text, edit.columns[col].type, guessed[col]);
+      if (message) problems.push({ row, col, message });
     });
   });
   const seen = new Map<string, number>();
@@ -161,6 +223,18 @@ export function editToCsv(edit: SheetEdit): string {
 export class BadRequest extends Error {}
 
 /** Check that a request body has the shape of a SheetEdit before using it. */
+/** A patch's shape, before it's expanded (which checks it against its base). */
+export function isPatch(body: unknown): body is SheetPatch {
+  const b = body as SheetPatch;
+  const str = (x: unknown) => typeof x === 'string';
+  if (!b || !str(b.base)) return false;
+  const ok = Array.isArray(b.columns) && Array.isArray(b.from) && Array.isArray(b.rows)
+    && b.columns.every((c) => c && str(c.field) && (FIELD_TYPES as readonly string[]).includes(c.type) && typeof c.bare === 'boolean')
+    && b.rows.every((r) => (Array.isArray(r) ? r.length === 2 : r && str(r.id) && Array.isArray(r.cells) && r.cells.every(str)));
+  if (!ok) throw new BadRequest('That is not a sheet.');
+  return true;
+}
+
 export function asEdit<T extends SheetEdit>(body: unknown): T {
   const b = body as T;
   const str = (x: unknown) => typeof x === 'string';

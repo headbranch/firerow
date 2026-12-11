@@ -6,9 +6,9 @@ import path from 'node:path';
 import { buildColumns, docsToCsv, writeCsv } from '../src/table.js';
 import { csvPath, snapshotPath } from '../src/paths.js';
 import { writeSnapshot, type Snapshot } from '../src/snapshot.js';
-import type { SheetEdit } from '../src/web/protocol.js';
+import type { SheetEdit, SheetPatch } from '../src/web/protocol.js';
 import { serveEditor } from '../src/web/server.js';
-import { asEdit, BadRequest, checkEdit, editToCsv, loadSheet } from '../src/web/sheet.js';
+import { asEdit, BadRequest, BaseSheet, checkEdit, editToCsv, expandPatch, loadSheet } from '../src/web/sheet.js';
 
 const docs: Snapshot['docs'] = [
   { id: 'e01', updateTime: '1.0', fields: { name: { t: 'string', v: 'Ana' }, zip: { t: 'string', v: '01234' }, salary: { t: 'number', v: 61000 }, active: { t: 'boolean', v: true } } },
@@ -142,6 +142,80 @@ test('web: a request with another Host header is refused (DNS rebinding)', async
       http.get({ host: '127.0.0.1', port, path: '/', headers: { Host: `evil.example:${port}` } }, (res) => { res.resume(); resolve(res.statusCode!); }).on('error', reject);
     });
     assert.equal(status, 403);
+  } finally {
+    await server.close();
+  }
+});
+
+test('web: a patch checks the same as the whole sheet, reusing what it knows about unchanged rows', () => {
+  const { root, snap } = workspace();
+  // A cell already invalid in the file: its problem must still be found for an unchanged row.
+  const first = asSaved(loadSheet(root, ['employees']));
+  const salary = first.columns.findIndex((c) => c.field === 'salary');
+  first.rows[2].cells[salary] = 'lots';
+  writeCsv(csvPath(root, ['employees']), editToCsv(first));
+  const sheet = loadSheet(root, ['employees']);
+  const base = BaseSheet.of(sheet);
+  const name = sheet.columns.findIndex((c) => c.field === 'name');
+
+  // Row 0 unchanged, row 1 edited, row 2 unchanged; a new column; a new row at the end.
+  const columns = [...base.columns, { field: 'level', type: 'number' as const, bare: false }];
+  const from = [...base.columns.map((_, i) => i), -1];
+  const row1 = [...base.rows[1].cells, 'oops'];
+  row1[name] = 'Bo';
+  const patch: SheetPatch = {
+    base: sheet.hash, columns, from,
+    rows: [[0, 1], { id: base.rows[1].id, cells: row1 }, [2, 1], { id: 'e09', cells: columns.map(() => '') }],
+  };
+  const { edit, reuse } = expandPatch(base, patch);
+  assert.deepEqual(edit.rows.map((r) => r.id), ['e01', 'e02', 'e03', 'e09']);
+  assert.equal(edit.rows[2].cells.at(-1), '');
+  const viaPatch = checkEdit(snap, edit, reuse);
+  assert.deepEqual(viaPatch, checkEdit(snap, structuredClone(edit)));
+  assert.deepEqual(viaPatch.problems.map((p) => [p.row, p.col]), [[1, columns.length - 1], [2, salary]]);
+
+  // A column read as another type: its cells' problems are worked out for that type.
+  const asText = { ...patch, columns: columns.map((c, i) => (i === salary ? { ...c, type: 'string' as const } : c)) };
+  const again = expandPatch(base, asText);
+  assert.deepEqual(checkEdit(snap, again.edit, again.reuse), checkEdit(snap, structuredClone(again.edit)));
+
+  // Runs that point past the loaded rows, or columns that don't line up, are refused.
+  assert.throws(() => expandPatch(base, { ...patch, rows: [[2, 5]] }), BadRequest);
+  assert.throws(() => expandPatch(base, { ...patch, from: [0] }), BadRequest);
+});
+
+test('web: the server takes patches, and says so when it no longer has the sheet they are based on', async () => {
+  const { root } = workspace();
+  const assets = fs.mkdtempSync(path.join(os.tmpdir(), 'firerow-assets-'));
+  fs.writeFileSync(path.join(assets, 'index.html'), '<!doctype html><title>t</title>');
+  const server = await serveEditor({ root, segs: ['employees'], assets });
+  try {
+    const base = server.url.replace(/\/#.*$/, '');
+    const token = server.url.split('#t=')[1];
+    const headers = { 'Content-Type': 'application/json', 'X-Firerow-Token': token };
+    const post = (p: string, body: unknown) => fetch(base + p, { method: 'POST', body: JSON.stringify(body), headers });
+    const sheet = await (await fetch(base + '/api/sheet', { headers })).json();
+    const columns = sheet.columns.map((c: SheetEdit['columns'][number]) => ({ field: c.field, type: c.type, bare: c.bare }));
+    const from = columns.map((_: unknown, i: number) => i);
+    const cells = [...sheet.rows[0].cells];
+    cells[columns.findIndex((c: { field: string }) => c.field === 'name')] = 'Ana Maria';
+    const patch = { base: sheet.hash, columns, from, rows: [{ id: 'e01', cells }, [1, 2]] };
+
+    const checked = await post('/api/check', patch);
+    assert.equal(checked.status, 200);
+    assert.deepEqual((await checked.json()).plan, { creates: 0, updates: 1, deletes: 0, droppedColumns: [], renames: [] });
+
+    const stale = await post('/api/check', { ...patch, base: 'not-a-sheet' });
+    assert.equal(stale.status, 409);
+    assert.equal((await stale.json()).stale, true);
+
+    assert.equal((await post('/api/check', { ...patch, rows: [[1, 9]] })).status, 400);
+
+    const saved = await post('/api/save', { ...patch, hash: sheet.hash });
+    assert.equal(saved.status, 200);
+    const text = fs.readFileSync(csvPath(root, ['employees']), 'utf8');
+    assert.match(text, /^e01,.*Ana Maria/m);
+    assert.equal(text.trim().split(/\r?\n/).length, 4);
   } finally {
     await server.close();
   }

@@ -1,12 +1,14 @@
 // The sheet being edited: columns, rows, what was pulled, and undo/redo.
 // Cells hold CSV text exactly as firerow writes it: "" means the field is missing,
 // '""' is an empty string, and "null" is null (except in plain text columns).
-import type { FieldType, Problem, Sheet, SheetColumn, SheetEdit } from './protocol.js';
+import type { FieldType, Problem, Sheet, SheetColumn, SheetEdit, SheetPatch } from './protocol.js';
 
 export interface Col extends SheetColumn {
   /** The field's name and type as pulled (undefined for a field added since). */
   pulledField?: string;
   pulledType?: FieldType;
+  /** Index among the loaded sheet's columns (undefined for a column added in the editor). */
+  base?: number;
 }
 
 export interface Row {
@@ -17,6 +19,8 @@ export interface Row {
   status: 'kept' | 'new' | 'deleted';
   /** Cells as pulled (kept and deleted rows), aligned with the columns. */
   pulled?: string[];
+  /** Where the row was in the loaded CSV, with its id and cells then: lets edits be sent as a patch. */
+  base?: { index: number; id: string; cells: string[] };
 }
 
 interface Op { redo(): void; undo(): void; label: string }
@@ -25,18 +29,27 @@ export class Model {
   cols: Col[] = [];
   rows: Row[] = [];
   private nextKey = 1;
+  /** Rows in the sheet by key (a lookup per cell would be slow on big sheets). */
+  private byKey = new Map<number, Row>();
   private history: Op[] = [];
   private at = 0;
   private savedAt = 0;
+  /** The hash of the sheet as loaded: patches are relative to it. */
+  baseHash = '';
   /** Bumped on every change, so views know to recompute. */
   version = 0;
 
   load(sheet: Sheet): void {
-    this.cols = sheet.columns.map((c) => ({ ...c, pulledField: c.isNew ? undefined : c.field, pulledType: c.isNew ? undefined : c.type }));
+    this.cols = sheet.columns.map((c, i) => ({ ...c, pulledField: c.isNew ? undefined : c.field, pulledType: c.isNew ? undefined : c.type, base: i }));
+    let inCsv = 0;
     this.rows = sheet.rows.map((r) => ({
       key: this.nextKey++, id: r.id, cells: [...r.cells], status: r.status,
       pulled: r.status !== 'new' ? sheet.pulled[r.id] : undefined,
+      // Rows marked deleted when loaded are pulled documents missing from the CSV.
+      base: r.status === 'deleted' ? undefined : { index: inCsv++, id: r.id, cells: r.cells },
     }));
+    this.baseHash = sheet.hash;
+    this.byKey = new Map(this.rows.map((r) => [r.key, r]));
     this.history = [];
     this.at = this.savedAt = 0;
     this.version++;
@@ -94,7 +107,7 @@ export class Model {
     });
   }
 
-  row(key: number): Row | undefined { return this.rows.find((r) => r.key === key); }
+  row(key: number): Row | undefined { return this.byKey.get(key); }
 
   setCell(key: number, col: number, text: string): void {
     const r = this.row(key)!;
@@ -112,7 +125,7 @@ export class Model {
 
   addRow(): Row {
     const r: Row = { key: this.nextKey++, id: '', cells: this.cols.map(() => ''), status: 'new' };
-    this.run({ label: 'new document', redo: () => { this.rows.push(r); }, undo: () => { this.rows.splice(this.rows.indexOf(r), 1); } });
+    this.run({ label: 'new document', redo: () => { this.rows.push(r); this.byKey.set(r.key, r); }, undo: () => { this.rows.splice(this.rows.indexOf(r), 1); this.byKey.delete(r.key); } });
     return r;
   }
 
@@ -123,7 +136,7 @@ export class Model {
       this.run({ label: 'delete', redo: () => { r.status = 'deleted'; }, undo: () => { r.status = 'kept'; } });
     } else if (r.status === 'new') {
       const i = this.rows.indexOf(r);
-      this.run({ label: 'delete', redo: () => { this.rows.splice(i, 1); }, undo: () => { this.rows.splice(i, 0, r); } });
+      this.run({ label: 'delete', redo: () => { this.rows.splice(i, 1); this.byKey.delete(r.key); }, undo: () => { this.rows.splice(i, 0, r); this.byKey.set(r.key, r); } });
     }
   }
 
@@ -191,6 +204,21 @@ export class Model {
   /** Rows that stay in the CSV, in order; new rows left completely blank are skipped. */
   savedRows(): Row[] {
     return this.rows.filter((r) => r.status !== 'deleted' && !(r.status === 'new' && !r.id.trim() && r.cells.every((c) => c === '')));
+  }
+
+  /** The sheet as changes from the loaded one: rows left as they were are sent as runs of indexes. */
+  toPatch(rows = this.savedRows()): SheetPatch {
+    const from = this.cols.map((c) => c.base ?? -1);
+    const out: SheetPatch['rows'] = [];
+    let run: [number, number] | undefined;
+    for (const r of rows) {
+      const b = r.base;
+      const same = b && r.id === b.id && r.cells.every((t, j) => t === (from[j] < 0 ? '' : b.cells[from[j]]));
+      if (!same) { out.push({ id: r.id, cells: r.cells }); run = undefined; continue; }
+      if (run && run[0] + run[1] === b.index) run[1]++;
+      else { run = [b.index, 1]; out.push(run); }
+    }
+    return { base: this.baseHash, columns: this.toEdit([]).columns, from, rows: out };
   }
 
   toEdit(rows = this.savedRows()): SheetEdit {

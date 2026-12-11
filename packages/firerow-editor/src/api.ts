@@ -1,5 +1,5 @@
 // Calls to the firerow process that served this page.
-import type { CheckResult, SaveRequest, Sheet, SheetEdit } from './protocol.js';
+import type { CheckResult, SavePatch, SaveRequest, Sheet, SheetEdit, SheetPatch } from './protocol.js';
 
 /** The token comes in the URL fragment; keep it for reloads, and take it out of the address bar. */
 function takeToken(): string {
@@ -40,7 +40,7 @@ export const api = {
   hasToken: () => token !== '',
   sheet: () => call<Sheet>('GET', '/api/sheet'),
   hash: () => call<{ hash: string }>('GET', '/api/hash'),
-  check: (edit: SheetEdit) => call<CheckResult>('POST', '/api/check', edit),
-  save: (req: SaveRequest) => call<{ hash: string }>('POST', '/api/save', req),
+  check: (edit: SheetEdit | SheetPatch) => call<CheckResult>('POST', '/api/check', edit),
+  save: (req: SaveRequest | SavePatch) => call<{ hash: string }>('POST', '/api/save', req),
   dirty: (dirty: boolean) => call<object>('POST', '/api/dirty', { dirty }),
 };

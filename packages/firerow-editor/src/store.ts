@@ -9,6 +9,8 @@ import type { FieldType, PlanSummary, Sheet, SheetConflict } from './protocol';
 
 export const ID = -1; // the _id column
 
+const isStale = (e: unknown) => e instanceof ApiError && e.status === 409 && e.body.stale === true;
+
 export interface Editing { key: number; col: number; start: string; text: string }
 
 /** Start of a conflict marker a merging pull writes into a cell. */
@@ -386,7 +388,8 @@ export class EditorStore {
     const seq = ++this.checkSeq;
     const rows = this.model.savedRows();
     try {
-      const result = await api.check(this.model.toEdit(rows));
+      // A patch, unless the server has lost the sheet it's relative to (then the whole sheet).
+      const result = await api.check(this.model.toPatch(rows)).catch((e) => (isStale(e) ? api.check(this.model.toEdit(rows)) : Promise.reject(e)));
       if (seq !== this.checkSeq) return;
       this.problems = new Problems(result.problems, rows.map((r) => r.key));
       this.plan = result.plan;
@@ -402,7 +405,8 @@ export class EditorStore {
     if (this.editing) this.commitEdit(false);
     if (!this.model.dirty || this.offline) return;
     try {
-      const res = await api.save({ ...this.model.toEdit(), hash: this.hash });
+      const res = await api.save({ ...this.model.toPatch(), hash: this.hash })
+        .catch((e) => (isStale(e) ? api.save({ ...this.model.toEdit(), hash: this.hash }) : Promise.reject(e)));
       this.hash = res.hash;
       this.model.markSaved();
       this.outside = false;

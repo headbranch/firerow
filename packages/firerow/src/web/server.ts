@@ -6,11 +6,12 @@ import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { csvPath } from '../paths.js';
+import { csvPath, snapshotPath } from '../paths.js';
 import { assertNotEditing } from '../session.js';
 import { writeCsv } from '../table.js';
 import type { SaveRequest, SheetEdit } from './protocol.js';
-import { asEdit, BadRequest, checkEdit, editToCsv, fileHash, hashBytes, loadSheet, readSnapshotOf } from './sheet.js';
+import { asEdit, BadRequest, BaseSheet, checkEdit, editToCsv, expandPatch, fileHash, hashBytes, isPatch, loadSheet, readSnapshotOf, type Reuse } from './sheet.js';
+import type { Snapshot } from '../snapshot.js';
 
 export interface EditorServer {
   url: string;
@@ -55,6 +56,28 @@ export async function serveEditor(opts: ServeOptions): Promise<EditorServer> {
   let dirty = false;
   let port = 0;
 
+  // Sheets served to the editor, by hash, so it can send its edits as patches.
+  const bases = new Map<string, BaseSheet>();
+  // The snapshot, read again only when its file changes.
+  const snapFile = snapshotPath(opts.root, opts.segs);
+  let snapCache: { stamp: string; snap: Snapshot } | undefined;
+  const snapshot = (): Snapshot => {
+    const st = fs.statSync(snapFile, { throwIfNoEntry: false });
+    const stamp = st ? `${st.mtimeMs}:${st.size}` : '';
+    if (!snapCache || snapCache.stamp !== stamp) snapCache = { stamp, snap: readSnapshotOf(opts.root, opts.segs) };
+    return snapCache.snap;
+  };
+
+  /** A request's sheet: whole, or a patch on a sheet the editor loaded. Undefined if that sheet is gone. */
+  function sheetOf<T extends SheetEdit>(body: unknown): { edit: T; reuse?: Reuse } | undefined {
+    if (!isPatch(body)) return { edit: asEdit<T>(body) };
+    const base = bases.get(body.base);
+    if (!base) return undefined;
+    const { edit, reuse } = expandPatch(base, body);
+    return { edit: Object.assign(edit, 'hash' in body ? { hash: (body as { hash: unknown }).hash } : {}) as unknown as T, reuse };
+  }
+  const stale = (res: http.ServerResponse) => send(res, 409, { error: 'The editor\'s copy of the sheet is out of date.', stale: true });
+
   const server = http.createServer((req, res) => {
     handle(req, res).catch((e: Error) => send(res, e instanceof BadRequest ? 400 : 500, { error: e.message.replace(/\x1b\[[0-9;]*m/g, '') }));
   });
@@ -80,16 +103,24 @@ export async function serveEditor(opts: ServeOptions): Promise<EditorServer> {
 
     const route = `${req.method} ${url.pathname}`;
     switch (route) {
-      case 'GET /api/sheet':
-        return send(res, 200, loadSheet(opts.root, opts.segs, opts.projectId));
+      case 'GET /api/sheet': {
+        const sheet = loadSheet(opts.root, opts.segs, opts.projectId);
+        bases.delete(sheet.hash);
+        bases.set(sheet.hash, BaseSheet.of(sheet));
+        while (bases.size > 3) bases.delete(bases.keys().next().value!);
+        return send(res, 200, sheet);
+      }
       case 'GET /api/hash':
         return send(res, 200, { hash: fileHash(file) });
       case 'POST /api/check': {
-        const edit = asEdit<SheetEdit>(await readJson(req));
-        return send(res, 200, checkEdit(readSnapshotOf(opts.root, opts.segs), edit));
+        const got = sheetOf<SheetEdit>(await readJson(req));
+        if (!got) return stale(res);
+        return send(res, 200, checkEdit(snapshot(), got.edit, got.reuse));
       }
       case 'POST /api/save': {
-        const body = asEdit<SaveRequest>(await readJson(req));
+        const got = sheetOf<SaveRequest>(await readJson(req));
+        if (!got) return stale(res);
+        const body = got.edit;
         if (typeof body.hash !== 'string') throw new BadRequest('The save has no file hash.');
         try {
           assertNotEditing(opts.root, [name]);

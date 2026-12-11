@@ -54,6 +54,28 @@ export interface SaveRequest extends SheetEdit {
   hash: string;
 }
 
+/**
+ * A sheet sent as its changes from the one the editor loaded, so a big sheet isn't resent whole
+ * on every edit. The server answers 409 with `stale: true` if it no longer has that sheet.
+ */
+export interface SheetPatch {
+  /** The `hash` of the loaded sheet. */
+  base: string;
+  columns: SheetEdit['columns'];
+  /** Each column's index among the loaded sheet's columns, or -1 for a new one (its cells are ""). */
+  from: number[];
+  /**
+   * The rows, in order: [start, count] for a run of the loaded sheet's rows (rows in the CSV, by
+   * index) whose id and cells are unchanged, or a row given in full.
+   */
+  rows: ([number, number] | { id: string; cells: string[] })[];
+}
+
+export interface SavePatch extends SheetPatch {
+  /** The hash of the file when the editor last loaded or saved it. */
+  hash: string;
+}
+
 export interface Problem {
   /** Index into SheetEdit.rows, when the problem is in one row. */
   row?: number;

@@ -36,7 +36,7 @@ export function Grid() {
   useEffect(() => {
     const el = box.current!;
     let queued = false;
-    const update = () => setView({ top: el.scrollTop, height: el.clientHeight });
+    const update = () => { setView({ top: el.scrollTop, height: el.clientHeight }); updateShadows(el); };
     const onScroll = () => { if (!queued) { queued = true; requestAnimationFrame(() => { queued = false; update(); }); } };
     el.addEventListener('scroll', onScroll);
     const ro = new ResizeObserver(update);
@@ -67,6 +67,9 @@ export function Grid() {
     setView({ top: el.scrollTop, height: el.clientHeight });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [s.scrollSeq]);
+
+  // Columns can be added, hidden or resized by any render: recheck what's scrolled under the frozen ones.
+  useLayoutEffect(() => { if (box.current) updateShadows(box.current); });
 
   const first = Math.max(0, Math.floor(view.top / ROW_H) - OVERSCAN);
   const last = Math.min(shown.length, Math.ceil((view.top + view.height) / ROW_H) + OVERSCAN);
@@ -207,6 +210,12 @@ export function Grid() {
       <CellPanel gridBox={box} />
     </div>
   );
+}
+
+/** Shadows on the frozen columns, only when columns are scrolled under them. */
+function updateShadows(el: HTMLElement) {
+  el.classList.toggle('shadow-l', el.scrollLeft > 0);
+  el.classList.toggle('shadow-r', el.scrollLeft + el.clientWidth < el.scrollWidth - 1);
 }
 
 function GridRow({ r, index, cols, onCellClick }: { r: Row; index: number; cols: number[]; onCellClick: (r: Row, col: number) => void }) {

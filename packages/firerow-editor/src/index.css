@@ -82,6 +82,10 @@
 /* ---------- the grid ---------- */
 .grid-box { flex: 1 1 auto; min-height: 180px; display: flex; flex-direction: column; background: #fff; border: 1px solid var(--line); border-radius: 10px; overflow: hidden; }
 .sheet-grid { flex: 1; min-height: 0; overflow: auto; position: relative; outline: none; }
+/* The frozen columns cast a shadow only while there are columns scrolled under them. */
+.sheet-grid { --shadow-l: 0 0 transparent; --shadow-r: 0 0 transparent; }
+.sheet-grid.shadow-l { --shadow-l: 6px 0 8px -6px rgba(0,0,0,.22); }
+.sheet-grid.shadow-r { --shadow-r: -6px 0 8px -6px rgba(0,0,0,.22); }
 .sink { position: sticky; top: 0; left: 0; display: block; width: 1px; height: 0; margin: 0; padding: 0; border: 0; opacity: 0; resize: none; overflow: hidden; }
 .t { border-collapse: separate; border-spacing: 0; table-layout: fixed; }
 .t th { position: sticky; top: 0; z-index: 4; background: var(--head); height: 40px; padding: 0 10px; text-align: left; font-weight: 600; border-bottom: 1px solid var(--line); border-right: 1px solid var(--line-soft); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -90,8 +94,8 @@
 .t td { height: 34px; padding: 0 10px; border-bottom: 1px solid var(--line-soft); border-right: 1px solid var(--line-soft); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; background: #fff; }
 .t tr.spacer td { padding: 0; border: 0; height: auto; }
 .t .gutter { position: sticky; left: 0; z-index: 2; padding: 0 6px; text-align: center; }
-.t .idcol { position: sticky; left: 40px; z-index: 2; box-shadow: inset -1px 0 0 var(--line), 6px 0 8px -6px rgba(0,0,0,.22); }
-.t .addcol { position: sticky; right: 0; z-index: 2; padding: 0; text-align: center; border-right: 0; box-shadow: inset 1px 0 0 var(--line), -6px 0 8px -6px rgba(0,0,0,.22); }
+.t .idcol { position: sticky; left: 40px; z-index: 2; box-shadow: inset -1px 0 0 var(--line), var(--shadow-l); }
+.t .addcol { position: sticky; right: 0; z-index: 2; padding: 0; text-align: center; border-right: 0; box-shadow: inset 1px 0 0 var(--line), var(--shadow-r); }
 .t th.gutter, .t th.idcol, .t th.addcol { z-index: 6; }
 .t td.addcol { border-bottom-color: transparent; }
 .t td.editable { cursor: text; }
@@ -100,9 +104,9 @@
 .t tr.deleted td { background: var(--deleted); color: var(--faint); }
 .t tr.deleted td.cell > * { text-decoration: line-through; }
 .t td.error { background: var(--error-soft); box-shadow: inset 0 0 0 1px var(--error); }
-.t td.idcol.error { box-shadow: inset 0 0 0 1px var(--error), 6px 0 8px -6px rgba(0,0,0,.22); }
+.t td.idcol.error { box-shadow: inset 0 0 0 1px var(--error), var(--shadow-l); }
 .t td.sel { box-shadow: inset 0 0 0 2px var(--sel); }
-.t td.idcol.sel { box-shadow: inset 0 0 0 2px var(--sel), 6px 0 8px -6px rgba(0,0,0,.22); }
+.t td.idcol.sel { box-shadow: inset 0 0 0 2px var(--sel), var(--shadow-l); }
 .t td.editing { padding: 0; box-shadow: inset 0 0 0 2px var(--sel); }
 .cell-input { outline: 0; background: #fff; }
 .t td .cell-input { width: 100%; height: 100%; border: 0; padding: 0 10px; background: transparent; }

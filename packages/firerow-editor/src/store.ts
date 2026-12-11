@@ -3,6 +3,7 @@
 import { useSyncExternalStore } from 'react';
 import { toast } from 'sonner';
 import { api, ApiError, Offline } from './api';
+import { matches, type Filter } from './filters';
 import { isChanged, Model, Problems, type Col, type Row } from './model';
 import type { FieldType, PlanSummary, Sheet } from './protocol';
 
@@ -25,6 +26,10 @@ export class EditorStore {
   q = '';
   onlyChanged = false;
   hidden = new Set<string>();
+  /** Column filters; a row is shown when it matches all of them. */
+  filters: Filter[] = [];
+  /** The field whose filter panel is open. */
+  filterOpen?: string;
   changesOpen = true;
   offline = false;
   /** The CSV was changed by another program while there were unsaved edits. */
@@ -47,11 +52,16 @@ export class EditorStore {
 
   /** Rows shown, after search and "changed rows only". */
   shown(): Row[] {
-    const key = `${this.model.version}|${this.q}|${this.onlyChanged}|${this.problems.count}|${this.checkSeq}`;
+    const key = `${this.model.version}|${this.q}|${this.onlyChanged}|${this.problems.count}|${this.checkSeq}|${JSON.stringify(this.filters)}`;
     if (key !== this.shownFor) {
       this.shownFor = key;
       const q = this.q.trim().toLowerCase();
+      const filters = this.filters.flatMap((f) => {
+        const j = this.model.cols.findIndex((c) => c.field === f.field);
+        return j < 0 ? [] : [{ j, col: this.model.cols[j], f }];
+      });
       this.shownCache = this.model.rows.filter((r) => (!this.onlyChanged || this.rowChanged(r))
+        && filters.every(({ j, col, f }) => matches(col, r.cells[j], f))
         && (!q || r.id.toLowerCase().includes(q) || r.cells.some((c) => c.toLowerCase().includes(q))));
     }
     return this.shownCache;
@@ -160,10 +170,30 @@ export class EditorStore {
     else this.emit();
   }
 
+  setFilter(f: Filter): void {
+    this.filters = [...this.filters.filter((x) => x.field !== f.field), f];
+    this.emit();
+  }
+
+  clearFilter(field?: string): void {
+    this.filters = field === undefined ? [] : this.filters.filter((x) => x.field !== field);
+    this.emit();
+  }
+
+  /** Open a column's filter panel, showing the column first if it's hidden. */
+  openFilter(field: string): void {
+    this.hidden.delete(field);
+    this.filterOpen = field;
+    const j = this.model.cols.findIndex((c) => c.field === field);
+    const first = this.shown()[0];
+    if (first && j >= 0) { this.sel = { key: first.key, col: j }; this.scrollSeq++; }
+    this.emit();
+  }
+
   /** Show a row's cell, clearing whatever hides it. */
   reveal(r: Row | undefined, col: number): void {
     if (col !== ID) this.hidden.delete(this.model.cols[col].field);
-    if (r && !this.shown().includes(r)) { this.q = ''; this.onlyChanged = false; }
+    if (r && !this.shown().includes(r)) { this.q = ''; this.onlyChanged = false; this.filters = []; }
     const target = r ?? this.shown()[0];
     if (target) this.select(target.key, col);
   }

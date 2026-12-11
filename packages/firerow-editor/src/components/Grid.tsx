@@ -8,6 +8,7 @@ import type { FieldType } from '@/protocol';
 import { ID, isJson, isNullable, store, typeLabel, useEditor } from '@/store';
 import { AddField } from './AddField';
 import { CellPanel } from './CellPanel';
+import { FilterPopover } from './FilterPopover';
 
 const ROW_H = 34;
 const OVERSCAN = 8;
@@ -19,7 +20,7 @@ const WIDTH: Record<FieldType, number> = {
   reference: 230, bytes: 160, array: 220, map: 240, any: 200,
 };
 /** Room for the name, the NEW tag and the type in the header. */
-export const colWidth = (c: Col) => Math.max(WIDTH[c.type], Math.min(320, c.field.length * 8 + (c.isNew ? 44 : 0) + 80));
+export const colWidth = (c: Col) => Math.max(WIDTH[c.type], Math.min(340, c.field.length * 8 + (c.isNew ? 44 : 0) + 108));
 
 export function Grid() {
   const s = useEditor();
@@ -178,9 +179,14 @@ export function Grid() {
                 const c = model.cols[j];
                 return (
                   <th key={j} scope="col" title={`${c.field} · ${c.guessed ? 'each value\'s type is guessed' : c.type}`}>
-                    <span className="name">{c.field}</span>
-                    {c.isNew && <span className="tag new">new</span>}
-                    <span className="type">{typeLabel(c)}</span>
+                    <div className="th-inner">
+                      <span className="th-label">
+                        <span className="name">{c.field}</span>
+                        {c.isNew && <span className="tag new">new</span>}
+                        <span className="type">{typeLabel(c)}</span>
+                      </span>
+                      <FilterPopover col={c} />
+                    </div>
                   </th>
                 );
               })}
@@ -195,7 +201,7 @@ export function Grid() {
         </table>
         {shown.length === 0 && (
           <p className="p-6 text-center text-muted-foreground">
-            {model.rows.length === 0 ? 'No documents yet. Add one with "New document".' : s.onlyChanged ? 'No changed rows.' : 'No rows match the search.'}
+            {model.rows.length === 0 ? 'No documents yet. Add one with "New document".' : s.filters.length ? 'No rows match the filters.' : s.onlyChanged ? 'No changed rows.' : 'No rows match the search.'}
           </p>
         )}
       </div>

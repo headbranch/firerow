@@ -2,6 +2,7 @@ import { useEffect } from 'react';
 import { Button } from '@/components/ui/button';
 import { api } from './api';
 import { Changes } from './components/Changes';
+import { FilterChips } from './components/FilterChips';
 import { Grid } from './components/Grid';
 import { Toolbar } from './components/Toolbar';
 import { timeAgo, useEditor } from './store';
@@ -71,6 +72,7 @@ export function App() {
               )}
             </div>
             <Toolbar />
+            <FilterChips />
             <p className="-mt-0.5 flex-none text-xs text-muted-foreground">
               Click a selected cell, double-click, press Enter or just type to edit. Delete removes the field. Paste ranges from a spreadsheet with Ctrl+V.
             </p>

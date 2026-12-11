@@ -88,9 +88,14 @@
 .sheet-grid.shadow-r { --shadow-r: -6px 0 8px -6px rgba(0,0,0,.22); }
 .sink { position: sticky; top: 0; left: 0; display: block; width: 1px; height: 0; margin: 0; padding: 0; border: 0; opacity: 0; resize: none; overflow: hidden; }
 .t { border-collapse: separate; border-spacing: 0; table-layout: fixed; }
-.t th { position: sticky; top: 0; z-index: 4; background: var(--head); height: 40px; padding: 0 10px; text-align: left; font-weight: 600; border-bottom: 1px solid var(--line); border-right: 1px solid var(--line-soft); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.t th { position: sticky; top: 0; z-index: 4; background: var(--head); height: 40px; padding: 0 6px 0 10px; text-align: left; font-weight: 600; border-bottom: 1px solid var(--line); border-right: 1px solid var(--line-soft); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .t th .name { font-family: var(--mono); font-size: 12.5px; }
 .t th .type { margin-left: 6px; font-weight: 400; color: var(--faint); font-size: 11.5px; }
+.th-inner { display: flex; align-items: center; gap: 4px; }
+.th-label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.filter-btn { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 24px; border-radius: 5px; color: var(--faint); cursor: pointer; }
+.filter-btn:hover { background: var(--accent); color: var(--foreground); }
+.filter-btn.on { background: #E8EFFD; color: var(--sel); }
 .t td { height: 34px; padding: 0 10px; border-bottom: 1px solid var(--line-soft); border-right: 1px solid var(--line-soft); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; background: #fff; }
 .t tr.spacer td { padding: 0; border: 0; height: auto; }
 .t .gutter { position: sticky; left: 0; z-index: 2; padding: 0 6px; text-align: center; }

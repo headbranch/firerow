@@ -1,6 +1,6 @@
 {
 	"name": "firerow-monorepo",
-	"version": "0.5.0",
+	"version": "0.5.1",
 	"private": true,
 	"description": "The firerow CLI and its editor.",
 	"license": "MIT",

@@ -10,8 +10,10 @@ import type { PlanSummary } from '@/protocol';
 import { ID, typeLabel, useEditor } from '@/store';
 
 const MAX = 300;
-const MARK_COLOR = { '~': 'text-amber-600', '+': 'text-green-700', '-': 'text-red-800', '!': 'text-destructive' } as const;
+const MARK_COLOR = { '~': 'text-amber-600 dark:text-amber-400', '+': 'text-green-700 dark:text-green-400', '-': 'text-red-800 dark:text-red-400', '!': 'text-destructive' } as const;
 type Mark = keyof typeof MARK_COLOR;
+/* A real minus sign: a hyphen stays tiny however big the text is. */
+const MARK_GLYPH: Record<Mark, string> = { '~': '~', '+': '+', '-': '−', '!': '!' };
 interface Item { mark: Mark; who: string; field: string; text: string; go?: () => void }
 
 export function Changes() {
@@ -51,14 +53,14 @@ export function Changes() {
       : s.plan ? describePlan(s.plan) : '';
 
   return (
-    <section aria-labelledby="changes-title" className="flex-none rounded-xl border bg-card">
+    <section aria-labelledby="changes-title" className="flex-none rounded-xl border border-[var(--panel-line)] bg-card shadow-sm">
       {/* The list opens above the bar, so Save stays put at the bottom. */}
       {s.changesOpen && (
-        <ul id="change-list" className="max-h-[min(200px,24vh)] overflow-y-auto border-b px-1.5 pt-1.5 pb-1">
+        <ul id="change-list" className="max-h-[min(200px,24vh)] overflow-y-auto rounded-t-xl border-b border-[var(--well-line)] bg-[var(--well)] px-1.5 pt-1.5 pb-1">
           {items.map((it, i) => (
             <li key={i}>
-              <button type="button" disabled={!it.go} onClick={it.go} className="flex w-full gap-2.5 rounded px-1.5 py-0.5 text-left text-[13px] hover:bg-muted disabled:cursor-default disabled:hover:bg-transparent">
-                <span className={`w-3 flex-none font-bold ${MARK_COLOR[it.mark]}`}>{it.mark}</span>
+              <button type="button" disabled={!it.go} onClick={it.go} className="flex w-full gap-2.5 rounded px-1.5 py-0.5 text-left text-[13px] hover:bg-black/[.045] dark:hover:bg-white/[.06] disabled:cursor-default disabled:hover:bg-transparent">
+                <span aria-hidden="true" className={`w-4 flex-none text-center text-[17px] leading-[18px] font-bold ${MARK_COLOR[it.mark]}`}>{MARK_GLYPH[it.mark]}</span>
                 <span className="mono max-w-44 flex-none truncate">{it.who}</span>
                 <span className="mono flex-none text-muted-foreground">{it.field}</span>
                 <span className={`min-w-0 flex-1 truncate ${it.mark === '!' ? 'text-destructive' : ''}`}>{it.text}</span>
@@ -129,7 +131,7 @@ function ConflictBar() {
   const open = s.openConflicts().length;
   if (!open) return null;
   return (
-    <span className="flex items-center gap-1 rounded-md border border-amber-300 bg-amber-50 py-0.5 pr-0.5 pl-2 text-xs text-amber-900">
+    <span className="flex items-center gap-1 rounded-md border border-amber-300 bg-amber-50 py-0.5 pr-0.5 pl-2 text-xs text-amber-900 dark:border-amber-800 dark:bg-amber-950/60 dark:text-amber-200">
       {open} conflict{open === 1 ? '' : 's'} from the last pull:
       <Button variant="ghost" size="sm" className="h-6 px-2 text-xs" onClick={() => s.resolveAll('local')}>keep all mine</Button>
       <Button variant="ghost" size="sm" className="h-6 px-2 text-xs" onClick={() => s.resolveAll('remote')}>take all Firestore's</Button>

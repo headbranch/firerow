@@ -17,11 +17,11 @@ export function FilterChips() {
         const col = s.model.cols.find((c) => c.field === f.field);
         if (!col) return null;
         return (
-          <span key={f.field} className="inline-flex h-7 items-center rounded-full border border-blue-200 bg-blue-50 text-xs text-blue-900">
-            <button type="button" className="mono h-full rounded-l-full pr-1 pl-2.5 hover:bg-blue-100" title="Change this filter" onClick={() => s.openFilter(f.field)}>
+          <span key={f.field} className="inline-flex h-7 items-center rounded-full border border-blue-200 bg-blue-50 text-xs text-blue-900 dark:border-blue-900 dark:bg-blue-950/60 dark:text-blue-200">
+            <button type="button" className="mono h-full rounded-l-full pr-1 pl-2.5 hover:bg-blue-100 dark:hover:bg-blue-900/60" title="Change this filter" onClick={() => s.openFilter(f.field)}>
               {describe(col, f)}
             </button>
-            <button type="button" className="flex h-full items-center rounded-r-full pr-2 pl-1 hover:bg-blue-100" aria-label={`Remove the filter: ${describe(col, f)}`} onClick={() => s.clearFilter(f.field)}>
+            <button type="button" className="flex h-full items-center rounded-r-full pr-2 pl-1 hover:bg-blue-100 dark:hover:bg-blue-900/60" aria-label={`Remove the filter: ${describe(col, f)}`} onClick={() => s.clearFilter(f.field)}>
               <X className="size-3.5" />
             </button>
           </span>

@@ -4,7 +4,6 @@ import {
   DropdownMenu, DropdownMenuCheckboxItem, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
 import { Input } from '@/components/ui/input';
-import { Label } from '@/components/ui/label';
 import { Switch } from '@/components/ui/switch';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { typeLabel, useEditor } from '@/store';
@@ -54,10 +53,11 @@ export function Toolbar() {
         </DropdownMenuContent>
       </DropdownMenu>
 
-      <div className="flex h-9 items-center gap-2 rounded-md border bg-background px-3">
-        <Switch id="only-changed" checked={s.onlyChanged} onCheckedChange={(on) => { s.onlyChanged = on; s.emit(); }} />
-        <Label htmlFor="only-changed" className="font-normal">Changed rows only</Label>
-      </div>
+      {/* A switch, in a box that looks like the toolbar's buttons; clicking anywhere on it toggles it. */}
+      <label className="flex h-9 cursor-pointer items-center gap-2 rounded-md border bg-background px-3 text-sm font-medium whitespace-nowrap shadow-xs transition-all select-none hover:bg-accent">
+        <Switch checked={s.onlyChanged} onCheckedChange={(on) => { s.onlyChanged = on; s.emit(); }} />
+        Changed rows only
+      </label>
 
       <span className="flex-1" />
       <Tooltip>

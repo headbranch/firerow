@@ -63,8 +63,8 @@ export function CellPanel({ gridBox }: { gridBox: RefObject<HTMLDivElement | nul
       </div>
 
       {conflict && (
-        <div className="flex flex-col gap-1.5 rounded-md border border-amber-300 bg-amber-50 p-2 text-xs">
-          <p className="text-amber-900">You changed this field, and so did someone in Firestore since your last pull. Pick the value to keep, or type another.</p>
+        <div className="flex flex-col gap-1.5 rounded-md border border-amber-300 bg-amber-50 p-2 text-xs dark:border-amber-800 dark:bg-amber-950/60">
+          <p className="text-amber-900 dark:text-amber-200">You changed this field, and so did someone in Firestore since your last pull. Pick the value to keep, or type another.</p>
           <ConflictChoice label="Yours" text={conflict.local} onMouseDown={noFocus} onClick={keep(conflict.local)} />
           <ConflictChoice label="Firestore's" text={conflict.remote} onMouseDown={noFocus} onClick={keep(conflict.remote)} />
         </div>
@@ -107,7 +107,7 @@ export function CellPanel({ gridBox }: { gridBox: RefObject<HTMLDivElement | nul
 
 function ConflictChoice({ label, text, ...props }: { label: string; text: string } & React.ComponentProps<'button'>) {
   return (
-    <button type="button" className="flex items-center gap-2 rounded-md border bg-white px-2 py-1.5 text-left hover:border-primary hover:bg-accent" {...props}>
+    <button type="button" className="flex items-center gap-2 rounded-md border bg-[var(--cell)] px-2 py-1.5 text-left hover:border-primary hover:bg-accent" {...props}>
       <span className="w-16 flex-none text-muted-foreground">{label}</span>
       <span className={text === '' ? 'italic text-muted-foreground' : 'mono truncate'}>{text === '' ? 'missing (no such field)' : text}</span>
     </button>

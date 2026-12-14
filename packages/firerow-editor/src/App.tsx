@@ -4,6 +4,7 @@ import { api } from './api';
 import { Changes } from './components/Changes';
 import { FilterChips } from './components/FilterChips';
 import { Grid } from './components/Grid';
+import { ThemeMenu } from './components/ThemeMenu';
 import { Toolbar } from './components/Toolbar';
 import { timeAgo, useEditor } from './store';
 
@@ -42,7 +43,7 @@ export function App() {
 
   const sheet = s.sheet;
   const docs = s.model.rows.filter((r) => r.status !== 'new').length;
-  const saved = s.offline ? ['firerow stopped', 'bg-red-100 text-red-900'] : s.model.dirty ? ['Unsaved edits', 'bg-amber-100 text-amber-900'] : ['Saved', 'bg-green-100 text-green-900'];
+  const saved = s.offline ? ['firerow stopped', 'bg-red-100 text-red-900 dark:bg-red-950 dark:text-red-200'] : s.model.dirty ? ['Unsaved edits', 'bg-amber-100 text-amber-900 dark:bg-amber-950 dark:text-amber-200'] : ['Saved', 'bg-green-100 text-green-900 dark:bg-green-950 dark:text-green-200'];
 
   return (
     <div className="shell">
@@ -51,7 +52,9 @@ export function App() {
         <strong>firerow</strong>
         <span className="text-muted-foreground/60" aria-hidden="true">/</span>
         <span className="mono truncate text-muted-foreground">{sheet?.file}</span>
-        {sheet && <span role="status" className={`ml-auto rounded-full px-2 py-0.5 text-xs ${saved[1]}`}>{saved[0]}</span>}
+        <span className="flex-1" />
+        {sheet && <span role="status" className={`rounded-full px-2 py-0.5 text-xs ${saved[1]}`}>{saved[0]}</span>}
+        <ThemeMenu />
       </header>
 
       <main className="flex min-h-0 flex-1 flex-col gap-2.5 px-5 pt-3.5 pb-4">
@@ -81,7 +84,7 @@ export function App() {
               Click a selected cell, double-click, press Enter or just type to edit. Delete removes the field. Paste ranges from a spreadsheet with Ctrl+V.
             </p>
             {(s.offline || s.outside) && (
-              <div role="alert" className="flex flex-none flex-wrap items-center gap-2 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-red-900">
+              <div role="alert" className="flex flex-none flex-wrap items-center gap-2 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-red-900 dark:border-red-900 dark:bg-red-950/60 dark:text-red-200">
                 {s.offline ? (
                   <span>firerow isn't running anymore, so edits can't be saved. Start it again with <code>firerow edit --web</code>, then reload this page.</span>
                 ) : (
@@ -103,12 +106,12 @@ export function App() {
 }
 
 function Legend() {
-  const swatch = (bg: string) => <span className={`size-3 rounded-[3px] border border-black/10 ${bg}`} />;
+  const swatch = (kind: string) => <span className="size-3 rounded-[3px] border" style={{ background: `var(--${kind})`, borderColor: `var(--${kind}-line)` }} />;
   const items = [
-    [swatch('bg-[var(--changed)]'), 'Changed since pull'],
-    [swatch('bg-[var(--new)]'), 'New'],
-    [swatch('bg-[var(--deleted)]'), 'Deleted'],
-    [<span className="size-3 rounded-[3px] border border-destructive bg-destructive/10" />, 'Needs fixing'],
+    [swatch('changed'), 'Changed since pull'],
+    [swatch('new'), 'New'],
+    [swatch('deleted'), 'Deleted'],
+    [<span className="size-3 rounded-[3px] border border-[var(--error)] bg-[var(--error-soft)]" />, 'Needs fixing'],
     [<span className="chip faint">missing</span>, 'No such field'],
     [<span className="chip">""</span>, 'Empty text'],
     [<span className="chip">null</span>, 'Null'],

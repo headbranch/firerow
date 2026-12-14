@@ -305,11 +305,11 @@ function GridRow({ r, index, cols, range, onCellClick, onCellDown, onCellEnter }
         onDoubleClick={() => !s.editing && s.startEdit()}
       >
         {editing(ID) ? <CellInput mono /> : (
-          <>
-            <span className={cls('mono', !r.id && 'faint italic')}>{r.id || (r.status === 'new' ? 'auto id' : '')}</span>
+          <span className="id-line">
+            <span className={cls('id-text mono', !r.id && 'faint italic')}>{r.id || (r.status === 'new' ? 'auto id' : '')}</span>
             {r.status === 'new' && s.model.paths && r.id.trim().endsWith('/') && <span className="mono faint italic">auto id</span>}
             {r.status !== 'kept' && <span className={`tag ${r.status}`}>{r.status}</span>}
-          </>
+          </span>
         )}
       </td>
       {cols.map((j) => {

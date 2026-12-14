@@ -1,6 +1,10 @@
 @import "tailwindcss";
 @import "tw-animate-css";
 
+/* The editor has a light theme only: shadcn's dark: styles apply under a .dark class (never set),
+   not whenever the system is in dark mode, which turned some controls grey. */
+@custom-variant dark (&:is(.dark *));
+
 /* shadcn/ui theme (neutral, light). */
 :root {
   --radius: 0.625rem;
@@ -10,7 +14,8 @@
   --card-foreground: oklch(0.205 0 0);
   --popover: oklch(1 0 0);
   --popover-foreground: oklch(0.205 0 0);
-  --primary: oklch(0.546 0.245 262.881);
+  /* Near-black, warm like the page: Save and switches that are on. Focus stays blue, like the selection. */
+  --primary: oklch(0.25 0.006 90);
   --primary-foreground: oklch(0.985 0 0);
   --secondary: oklch(0.97 0 0);
   --secondary-foreground: oklch(0.205 0 0);
@@ -35,7 +40,71 @@
   --deleted: #F6F6F4;
   --error-soft: #FDECEC;
   --error: #B42318;
+  /* The changes list: a step darker than the page, a recessed well above the white bar below it. */
+  --well: #F0F0EB;
+  --well-line: #E0E0D9;
+  /* The changes section's outline: stronger than the grid's lines, so it reads as its own panel. */
+  --panel-line: #CFCFC7;
+  --cell: #FFFFFF;
+  --changed-line: rgba(0, 0, 0, .1); --new-line: rgba(0, 0, 0, .1); --deleted-line: rgba(0, 0, 0, .1);
+  --range: #E8EFFD;
+  --range-changed: #E3E6D8;
+  --tag-new-bg: #CFE8CF; --tag-new-fg: #1F5A22;
+  --tag-del-bg: #F8D7D5; --tag-del-fg: #8F1D14;
+  --chip-bg: #EFEFEB; --chip-fg: #4A4A44; --chip-dash: #D6D6D0;
+  --conflict-bg: #FDECC8; --conflict-fg: #7A4B00; --conflict-line: #F2C46D;
+  --box-line: #B9B9B2;
+  --shadow-c: rgba(0, 0, 0, .22);
   --mono: ui-monospace, "Cascadia Mono", "SF Mono", Menlo, Consolas, monospace;
+}
+
+/* Dark: the same warm neutrals, inverted. Set by a .dark class on <html> (see theme.ts). */
+:root { color-scheme: light; }
+.dark {
+  color-scheme: dark;
+  --background: oklch(0.215 0.003 90);
+  --foreground: oklch(0.93 0.004 90);
+  --card: oklch(0.215 0.003 90);
+  --card-foreground: oklch(0.93 0.004 90);
+  --popover: oklch(0.24 0.003 90);
+  --popover-foreground: oklch(0.93 0.004 90);
+  --primary: oklch(0.93 0.004 90);
+  --primary-foreground: oklch(0.2 0.003 90);
+  --secondary: oklch(0.28 0.003 90);
+  --secondary-foreground: oklch(0.93 0.004 90);
+  --muted: oklch(0.28 0.003 90);
+  --muted-foreground: oklch(0.76 0.008 90);
+  --accent: oklch(0.29 0.003 90);
+  --accent-foreground: oklch(0.93 0.004 90);
+  --destructive: oklch(0.66 0.19 25);
+  --border: oklch(0.33 0.004 90);
+  --input: oklch(0.36 0.004 90);
+  --ring: oklch(0.64 0.18 260);
+
+  --page: #161614;
+  --line: #3A3A35;
+  --line-soft: #2D2D2A;
+  --head: #262624;
+  --faint: #96968D;
+  --sel: #5B9BFF;
+  --changed: #4A3C14;
+  --new: #183F24;
+  --deleted: #2A2A27;
+  --error-soft: #4D1F1C;
+  --changed-line: #B08A2C; --new-line: #3F9A55; --deleted-line: #6E6E66;
+  --error: #F27D72;
+  --well: #262624;
+  --well-line: #34342F;
+  --panel-line: #45453F;
+  --cell: #1D1D1B;
+  --range: #1F2D47;
+  --range-changed: #3E4224;
+  --tag-new-bg: #284A2D; --tag-new-fg: #A9DCAD;
+  --tag-del-bg: #4D2724; --tag-del-fg: #F4ADA6;
+  --chip-bg: #2F2F2C; --chip-fg: #CACAC1; --chip-dash: #5E5E57;
+  --conflict-bg: #45371A; --conflict-fg: #F2C97A; --conflict-line: #7C5E20;
+  --box-line: #66665F;
+  --shadow-c: rgba(0, 0, 0, .6);
 }
 
 @theme inline {
@@ -80,12 +149,12 @@
 .shell { height: 100vh; min-height: 520px; overflow: hidden; display: flex; flex-direction: column; }
 
 /* ---------- the grid ---------- */
-.grid-box { flex: 1 1 auto; min-height: 180px; display: flex; flex-direction: column; background: #fff; border: 1px solid var(--line); border-radius: 10px; overflow: hidden; }
+.grid-box { flex: 1 1 auto; min-height: 180px; display: flex; flex-direction: column; background: var(--cell); border: 1px solid var(--line); border-radius: 10px; overflow: hidden; }
 .sheet-grid { flex: 1; min-height: 0; overflow: auto; position: relative; outline: none; }
 /* The frozen columns cast a shadow only while there are columns scrolled under them. */
 .sheet-grid { --shadow-l: 0 0 transparent; --shadow-r: 0 0 transparent; }
-.sheet-grid.shadow-l { --shadow-l: 6px 0 8px -6px rgba(0,0,0,.22); }
-.sheet-grid.shadow-r { --shadow-r: -6px 0 8px -6px rgba(0,0,0,.22); }
+.sheet-grid.shadow-l { --shadow-l: 6px 0 8px -6px var(--shadow-c); }
+.sheet-grid.shadow-r { --shadow-r: -6px 0 8px -6px var(--shadow-c); }
 .sink { position: sticky; top: 0; left: 0; display: block; width: 1px; height: 0; margin: 0; padding: 0; border: 0; opacity: 0; resize: none; overflow: hidden; }
 .t { border-collapse: separate; border-spacing: 0; table-layout: fixed; }
 .t th { position: sticky; top: 0; z-index: 4; background: var(--head); height: 40px; padding: 0 6px 0 10px; text-align: left; font-weight: 600; border-bottom: 1px solid var(--line); border-right: 1px solid var(--line-soft); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -103,11 +172,11 @@
 .th-menu:hover .menu-ico, .th-menu[data-state="open"] .menu-ico { opacity: 1; }
 .clear-sort { margin-left: 8px; font-size: 11px; font-weight: 500; color: var(--sel); cursor: pointer; }
 .clear-sort:hover { text-decoration: underline; }
-.chip.conflict { background: #FDECC8; color: #7A4B00; box-shadow: inset 0 0 0 1px #F2C46D; font-family: var(--font-sans); }
+.chip.conflict { background: var(--conflict-bg); color: var(--conflict-fg); box-shadow: inset 0 0 0 1px var(--conflict-line); font-family: var(--font-sans); }
 .filter-btn { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 24px; border-radius: 5px; color: var(--faint); cursor: pointer; }
 .filter-btn:hover { background: var(--accent); color: var(--foreground); }
-.filter-btn.on { background: #E8EFFD; color: var(--sel); }
-.t td { height: 34px; padding: 0 10px; border-bottom: 1px solid var(--line-soft); border-right: 1px solid var(--line-soft); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; background: #fff; }
+.filter-btn.on { background: var(--range); color: var(--sel); }
+.t td { height: 34px; padding: 0 10px; border-bottom: 1px solid var(--line-soft); border-right: 1px solid var(--line-soft); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; background: var(--cell); }
 .t tr.spacer td { padding: 0; border: 0; height: auto; }
 .t .gutter { position: sticky; left: 0; z-index: 2; padding: 0 6px; text-align: center; }
 .t .idcol { position: sticky; left: 40px; z-index: 2; box-shadow: inset -1px 0 0 var(--line), var(--shadow-l); }
@@ -118,32 +187,42 @@
 .t td.changed { background: var(--changed); }
 .t tr.new td { background: var(--new); }
 .t tr.deleted td { background: var(--deleted); color: var(--faint); }
-.t tr.deleted td.cell > * { text-decoration: line-through; }
+.t tr.deleted td.cell > :not(.tag, .id-line), .t tr.deleted .id-text { text-decoration: line-through; }
+/* The ID shortens with "…" so its new / deleted badge always shows in full. */
+.id-line { display: flex; align-items: center; min-width: 0; }
+.id-line > * { flex: none; }
+.id-line > .id-text { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+/* The add-field column isn't part of any row: no row colours there (after the row rules, so it wins). */
+.t tr td.addcol { background: var(--cell); }
 .t td.error { background: var(--error-soft); box-shadow: inset 0 0 0 1px var(--error); }
 .t td.idcol.error { box-shadow: inset 0 0 0 1px var(--error), var(--shadow-l); }
-.t td.in-range { background: #E8EFFD; }
-.t td.in-range.changed { background: #E3E6D8; }
+.t td.in-range { background: var(--range); }
+.t td.in-range.changed { background: var(--range-changed); }
 .t td.sel { box-shadow: inset 0 0 0 2px var(--sel); }
 .t td.idcol.sel { box-shadow: inset 0 0 0 2px var(--sel), var(--shadow-l); }
 .t td.editing { padding: 0; box-shadow: inset 0 0 0 2px var(--sel); }
-.cell-input { outline: 0; background: #fff; }
+.cell-input { outline: 0; background: var(--cell); }
 .t td .cell-input { width: 100%; height: 100%; border: 0; padding: 0 10px; background: transparent; }
 .val.num { display: block; text-align: right; }
 .tag { margin-left: 6px; padding: 1px 5px; border-radius: 4px; font: 600 10.5px var(--font-sans); text-transform: uppercase; letter-spacing: .04em; vertical-align: 1px; }
-.tag.new { background: #CFE8CF; color: #1F5A22; }
-.tag.deleted { background: #F8D7D5; color: #8F1D14; text-decoration: none; }
-.chip { display: inline-block; padding: 0 6px; border-radius: 4px; background: #EFEFEB; color: #4A4A44; font-family: var(--mono); font-size: 11.5px; line-height: 18px; }
-.chip.faint { background: transparent; border: 1px dashed #D6D6D0; color: var(--faint); font-family: var(--font-sans); font-style: italic; }
+.tag.new { background: var(--tag-new-bg); color: var(--tag-new-fg); }
+.tag.deleted { background: var(--tag-del-bg); color: var(--tag-del-fg); }
+.chip { display: inline-block; padding: 0 6px; border-radius: 4px; background: var(--chip-bg); color: var(--chip-fg); font-family: var(--mono); font-size: 11.5px; line-height: 18px; }
+.chip.faint { background: transparent; border: 1px dashed var(--chip-dash); color: var(--faint); font-family: var(--font-sans); font-style: italic; }
 .bool { display: inline-flex; align-items: center; gap: 6px; font-family: var(--mono); font-size: 12.5px; }
-.bool .box { width: 15px; height: 15px; border: 1.5px solid #B9B9B2; border-radius: 4px; display: inline-flex; align-items: center; justify-content: center; font-size: 11px; color: #fff; }
+.bool .box { width: 15px; height: 15px; border: 1.5px solid var(--box-line); border-radius: 4px; display: inline-flex; align-items: center; justify-content: center; font-size: 11px; color: #fff; }
 .bool.on .box { background: var(--sel); border-color: var(--sel); }
 .row-act, .add-btn { display: inline-flex; align-items: center; justify-content: center; width: 26px; height: 26px; border-radius: 6px; color: var(--muted-foreground); cursor: pointer; }
 .row-act:hover { color: var(--error); background: var(--error-soft); }
-.t tr.deleted .row-act:hover { color: var(--sel); background: #E8EFFD; }
-.add-btn { width: 30px; height: 30px; border: 1px solid var(--line); background: #fff; }
-.add-btn:hover { background: var(--accent); color: var(--foreground); }
-.ghost-btn { display: inline-flex; align-items: center; gap: 4px; height: 30px; padding: 0 10px; border-radius: 6px; cursor: pointer; }
+.t tr.deleted .row-act:hover { color: var(--sel); background: var(--range); }
+/* Adding a field or a document: bold, so they're easy to find. */
+.add-btn { width: 30px; height: 30px; border: 1px solid var(--line); background: var(--cell); color: var(--foreground); }
+.add-btn svg { stroke-width: 2.75; }
+.add-btn:hover, .add-btn[data-state="open"] { background: var(--accent); }
+.ghost-btn { display: inline-flex; align-items: center; gap: 4px; height: 30px; padding: 0 10px; border-radius: 6px; cursor: pointer; color: var(--foreground); font-weight: 600; }
+.ghost-btn svg { stroke-width: 2.75; }
 .ghost-btn:hover { background: var(--accent); }
+
 
 /* Narrow screens: stack and let the page scroll. */
 @media (max-width: 760px) {

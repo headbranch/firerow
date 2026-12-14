@@ -23,9 +23,16 @@ export interface SheetRow {
 }
 
 export interface Sheet {
+  /** The collection; with several, what was asked for (a pattern, or the names). */
   collection: string;
-  /** The CSV, relative to the workspace root. */
+  /** The CSV, relative to the workspace root; with several collections, a description of them. */
   file: string;
+  /**
+   * Set when several collections are open at once. Rows are then identified by their document
+   * path (`users/alice/orders/o1`, or `users/alice/orders/` for a new automatic id) instead of
+   * their id, and each collection is saved back to its own CSV.
+   */
+  collections?: SheetFile[];
   projectId?: string;
   pulledAt: string;
   /** Only some of the collection's documents were pulled. */
@@ -39,6 +46,13 @@ export interface Sheet {
   hash: string;
   /** Cells a merging pull marked as conflicts, with both values as cell text ("" = missing). */
   conflicts: SheetConflict[];
+}
+
+export interface SheetFile {
+  /** The collection's path, as rows' paths start with it. */
+  name: string;
+  /** Its CSV, relative to the workspace root. */
+  file: string;
 }
 
 export interface SheetConflict { id: string; field: string; local: string; remote: string }
@@ -82,6 +96,12 @@ export interface Problem {
   /** Index into SheetEdit.columns, when it is in one cell. */
   col?: number;
   message: string;
+}
+
+export interface SaveResult {
+  hash: string;
+  /** The CSVs that were written (only ones whose text changed), relative to the workspace root. */
+  files: string[];
 }
 
 /** What `firerow push` would do with the sheet: the same counts `firerow status` shows. */

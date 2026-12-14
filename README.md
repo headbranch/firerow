@@ -41,7 +41,7 @@ to your project, so keep it out of version control (`init` adds it to `.gitignor
 | `log` | List recent pushes (offline). |
 | `revert` | [Undo](#undoing-a-push) a push — the latest one, or one from `log`. |
 | `create` | Start a new collection: `firerow create products "name:string,price:number"`. |
-| `edit` | Edit several collections in one sheet: `firerow edit "users/*/orders"`. With `--web`, edit one collection in the [browser editor](#the-browser-editor). |
+| `edit` | Edit several collections in one sheet: `firerow edit "users/*/orders"`. With `--web`, edit them in the [browser editor](#the-browser-editor) instead. |
 | `export` | Collections as JSON. |
 | `untrack` | Stop tracking a collection locally (Firestore isn't touched). |
 
@@ -59,6 +59,13 @@ an empty string (`""`) and `null` stay three different things.
 - Add documents (with an id of your choice, or blank for an automatic one) and fields (with a value
   for the existing documents, or none).
 - Save writes the CSV. Review it with `firerow status`, then `firerow push`, as usual.
+
+Name several collections, or a pattern (`firerow edit "users/*/orders" --web`), to edit them in one
+grid. Rows are then identified by their path (`users/alice/orders/o1`), as in an edit sheet; a new
+document starts in the selected row's collection, and ending its path with `/` gives it an
+automatic id. A field whose type differs between the collections shows as mixed (JSON), and each
+collection keeps its own type for it where the values still fit. Saving writes only the CSVs that
+changed, and refuses to save over any of them that another program changed.
 
 The editor listens only on `127.0.0.1`, and the link firerow prints carries a one-time key that
 only that run accepts. If another program changes the CSV while it's open, the editor reloads it,

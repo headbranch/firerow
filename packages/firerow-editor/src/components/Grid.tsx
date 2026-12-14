@@ -219,7 +219,7 @@ export function Grid() {
           <thead>
             <tr>
               <th className="gutter" aria-label="Actions" />
-              <th className="idcol" scope="col"><span className="name">_id</span><span className="type">id</span>{s.sort && <button type="button" className="clear-sort" onClick={() => s.setSort(undefined)} title="Show rows in the CSV's order">unsort</button>}</th>
+              <th className="idcol" scope="col"><span className="name">{s.idName}</span><span className="type">{s.model.paths ? 'path' : 'id'}</span>{s.sort && <button type="button" className="clear-sort" onClick={() => s.setSort(undefined)} title="Show rows in the CSV's order">unsort</button>}</th>
               {cols.map((j) => {
                 const c = model.cols[j];
                 return (
@@ -307,6 +307,7 @@ function GridRow({ r, index, cols, range, onCellClick, onCellDown, onCellEnter }
         {editing(ID) ? <CellInput mono /> : (
           <>
             <span className={cls('mono', !r.id && 'faint italic')}>{r.id || (r.status === 'new' ? 'auto id' : '')}</span>
+            {r.status === 'new' && s.model.paths && r.id.trim().endsWith('/') && <span className="mono faint italic">auto id</span>}
             {r.status !== 'kept' && <span className={`tag ${r.status}`}>{r.status}</span>}
           </>
         )}
@@ -348,7 +349,7 @@ export function CellInput({ mono }: { mono?: boolean }) {
       ref={ref}
       className={cls('cell-input', mono && 'mono')}
       value={s.editing?.text ?? ''}
-      placeholder={s.editing?.col === ID ? 'auto id' : undefined}
+      placeholder={s.editing?.col === ID ? (s.model.paths ? '<collection>/<id>, or <collection>/ for an auto id' : 'auto id') : undefined}
       aria-label={s.editing?.col === ID ? 'Document id' : `${s.model.cols[s.editing!.col]?.field}`}
       spellCheck={false}
       onChange={(e) => s.setEditText(e.target.value)}

@@ -1,4 +1,4 @@
-// `firerow edit <collection> --web`: edit one pulled collection in the browser.
+// `firerow edit <collections…> --web`: edit pulled collections in the browser, several at once in one grid.
 import { projectIdOf, type Workspace } from '../config.js';
 import { assertNotEditing } from '../session.js';
 import { parsePullArgs, resolveLocal } from '../targets.js';
@@ -14,15 +14,11 @@ export async function editWeb(ws: Workspace, args: string[], opts: WebOptions): 
   }
   const targets = resolveLocal(ws.root, args);
   if (!targets.length) throw new Error(`Nothing pulled yet. Run ${cmd('firerow pull <collection>')} first.`);
-  if (targets.length > 1) {
-    const names = targets.map((s) => s.join('/'));
-    throw new Error(`The web editor opens one collection at a time. Name one:\n  ${names.slice(0, 10).map((n) => cmd(`firerow edit ${n} --web`)).join('\n  ')}`
-      + (names.length > 10 ? `\n  …and ${names.length - 10} more` : ''));
-  }
-  const segs = targets[0];
-  const name = segs.join('/');
-  readSnapshotOf(ws.root, segs);
-  assertNotEditing(ws.root, [name]);
+  const names = targets.map((s) => s.join('/'));
+  for (const segs of targets) readSnapshotOf(ws.root, segs);
+  assertNotEditing(ws.root, names);
+  const name = names.length === 1 ? names[0] : args.length ? args.join(' ') : 'every pulled collection';
+  const target = args.length ? ` ${args.map((a) => (a.includes('*') ? `"${a}"` : a)).join(' ')}` : '';
 
   let port: number | undefined;
   if (opts.port !== undefined) {
@@ -32,10 +28,10 @@ export async function editWeb(ws: Workspace, args: string[], opts: WebOptions): 
   let projectId: string | undefined;
   try { projectId = projectIdOf(ws); } catch { /* shown in the editor only when known */ }
 
-  const server = await serveEditor({ root: ws.root, segs, projectId, port });
-  console.log(`${green('✓')} Editing ${bold(name)} at ${server.url}`);
+  const server = await serveEditor({ root: ws.root, collections: targets, label: name, projectId, port });
+  console.log(`${green('✓')} Editing ${bold(name)}${names.length > 1 ? ` (${names.length} collections)` : ''} at ${server.url}`);
   console.log(dim('  The link carries a one-time key: only this run of firerow accepts it.'));
-  console.log(dim(`  Saving writes the CSV; review with ${cmd(`firerow status ${name}`)}, then ${cmd(`firerow push ${name}`)}.`));
+  console.log(dim(`  Saving writes the ${names.length > 1 ? 'CSVs' : 'CSV'}; review with ${cmd(`firerow status${target}`)}, then ${cmd(`firerow push${target}`)}.`));
   console.log(dim('  Keep this running while you edit. Press Ctrl+C to stop.'));
   if (opts.open !== false) openFile(server.url, opts.app);
 

@@ -9,7 +9,8 @@ import { fileURLToPath } from 'node:url';
 import { csvPath, snapshotPath } from '../paths.js';
 import { assertNotEditing } from '../session.js';
 import { writeCsv } from '../table.js';
-import type { SaveRequest, SheetEdit } from './protocol.js';
+import { MultiSheet, SaveRefused } from './multi.js';
+import type { CheckResult, SaveRequest, SaveResult, Sheet, SheetEdit } from './protocol.js';
 import { asEdit, BadRequest, BaseSheet, checkEdit, editToCsv, expandPatch, fileHash, hashBytes, isPatch, loadSheet, readSnapshotOf, type Reuse } from './sheet.js';
 import type { Snapshot } from '../snapshot.js';
 
@@ -22,7 +23,12 @@ export interface EditorServer {
 
 export interface ServeOptions {
   root: string;
-  segs: string[];
+  /** One collection to edit… */
+  segs?: string[];
+  /** …or several at once, in one grid. */
+  collections?: string[][];
+  /** With several collections: what was asked for, shown as the title. */
+  label?: string;
   projectId?: string;
   port?: number;
   /** The editor's files; found next to firerow by default. */
@@ -53,22 +59,12 @@ export async function serveEditor(opts: ServeOptions): Promise<EditorServer> {
   // page that talks to the server in a way this (older) server doesn't understand.
   const assets = loadAssets(opts.assets ?? editorDir());
   const token = crypto.randomBytes(24).toString('base64url');
-  const file = csvPath(opts.root, opts.segs);
-  const name = opts.segs.join('/');
+  const source = sourceOf(opts);
   let dirty = false;
   let port = 0;
 
   // Sheets served to the editor, by hash, so it can send its edits as patches.
   const bases = new Map<string, BaseSheet>();
-  // The snapshot, read again only when its file changes.
-  const snapFile = snapshotPath(opts.root, opts.segs);
-  let snapCache: { stamp: string; snap: Snapshot } | undefined;
-  const snapshot = (): Snapshot => {
-    const st = fs.statSync(snapFile, { throwIfNoEntry: false });
-    const stamp = st ? `${st.mtimeMs}:${st.size}` : '';
-    if (!snapCache || snapCache.stamp !== stamp) snapCache = { stamp, snap: readSnapshotOf(opts.root, opts.segs) };
-    return snapCache.snap;
-  };
 
   /** A request's sheet: whole, or a patch on a sheet the editor loaded. Undefined if that sheet is gone. */
   function sheetOf<T extends SheetEdit>(body: unknown): { edit: T; reuse?: Reuse } | undefined {
@@ -106,18 +102,18 @@ export async function serveEditor(opts: ServeOptions): Promise<EditorServer> {
     const route = `${req.method} ${url.pathname}`;
     switch (route) {
       case 'GET /api/sheet': {
-        const sheet = loadSheet(opts.root, opts.segs, opts.projectId);
+        const sheet = source.load();
         bases.delete(sheet.hash);
         bases.set(sheet.hash, BaseSheet.of(sheet));
         while (bases.size > 3) bases.delete(bases.keys().next().value!);
         return send(res, 200, sheet);
       }
       case 'GET /api/hash':
-        return send(res, 200, { hash: fileHash(file) });
+        return send(res, 200, { hash: source.hash() });
       case 'POST /api/check': {
         const got = sheetOf<SheetEdit>(await readJson(req));
         if (!got) return stale(res);
-        return send(res, 200, checkEdit(snapshot(), got.edit, got.reuse));
+        return send(res, 200, source.check(got.edit, got.reuse));
       }
       case 'POST /api/save': {
         const got = sheetOf<SaveRequest>(await readJson(req));
@@ -125,17 +121,18 @@ export async function serveEditor(opts: ServeOptions): Promise<EditorServer> {
         const body = got.edit;
         if (typeof body.hash !== 'string') throw new BadRequest('The save has no file hash.');
         try {
-          assertNotEditing(opts.root, [name]);
+          assertNotEditing(opts.root, source.names);
         } catch (e) {
           return send(res, 409, { error: (e as Error).message.replace(/\x1b\[[0-9;]*m/g, '') });
         }
-        const now = fileHash(file);
-        if (now !== body.hash) {
-          return send(res, 409, { error: `${name}'s CSV was changed by another program since the editor loaded it.`, hash: now });
+        const now = source.hash();
+        if (now !== body.hash) return send(res, 409, { error: source.changedMessage, hash: now });
+        try {
+          return send(res, 200, source.save(body));
+        } catch (e) {
+          if (e instanceof SaveRefused) return send(res, 422, { error: e.message });
+          throw e;
         }
-        const text = editToCsv(body);
-        writeCsv(file, text);
-        return send(res, 200, { hash: hashBytes(Buffer.from(text)) });
       }
       case 'POST /api/dirty': {
         dirty = (await readJson<{ dirty?: unknown }>(req))?.dirty === true;
@@ -157,6 +154,59 @@ export async function serveEditor(opts: ServeOptions): Promise<EditorServer> {
     url: `http://127.0.0.1:${port}/#t=${token}`,
     dirty: () => dirty,
     close: () => new Promise((resolve) => { server.closeAllConnections?.(); server.close(() => resolve()); }),
+  };
+}
+
+/** What the editor edits: one collection's CSV, or several collections' CSVs in one grid. */
+interface Source {
+  /** The collections, for refusing saves while they're open in an edit sheet. */
+  names: string[];
+  load(): Sheet;
+  /** Changes whenever a CSV does. */
+  hash(): string;
+  check(edit: SheetEdit, reuse?: Reuse): CheckResult;
+  save(edit: SheetEdit): SaveResult;
+  changedMessage: string;
+}
+
+function sourceOf(opts: ServeOptions): Source {
+  const collections = opts.collections ?? (opts.segs ? [opts.segs] : []);
+  if (!collections.length) throw new Error('No collection to edit.');
+  if (collections.length > 1) {
+    const multi = new MultiSheet(opts.root, collections, opts.label ?? collections.map((s) => s.join('/')).join(', '), opts.projectId);
+    return {
+      names: multi.names,
+      load: () => multi.load(),
+      hash: () => multi.hash(),
+      check: (edit, reuse) => multi.check(edit, reuse),
+      save: (edit) => multi.save(edit),
+      changedMessage: 'One of the CSVs was changed by another program since the editor loaded them.',
+    };
+  }
+
+  const segs = collections[0];
+  const name = segs.join('/');
+  const file = csvPath(opts.root, segs);
+  // The snapshot, read again only when its file changes.
+  const snapFile = snapshotPath(opts.root, segs);
+  let snapCache: { stamp: string; snap: Snapshot } | undefined;
+  const snapshot = (): Snapshot => {
+    const st = fs.statSync(snapFile, { throwIfNoEntry: false });
+    const stamp = st ? `${st.mtimeMs}:${st.size}` : '';
+    if (!snapCache || snapCache.stamp !== stamp) snapCache = { stamp, snap: readSnapshotOf(opts.root, segs) };
+    return snapCache.snap;
+  };
+  return {
+    names: [name],
+    load: () => loadSheet(opts.root, segs, opts.projectId),
+    hash: () => fileHash(file),
+    check: (edit, reuse) => checkEdit(snapshot(), edit, reuse),
+    save: (edit) => {
+      const text = editToCsv(edit);
+      writeCsv(file, text);
+      return { hash: hashBytes(Buffer.from(text)), files: [path.relative(opts.root, file).split(path.sep).join('/')] };
+    },
+    changedMessage: `${name}'s CSV was changed by another program since the editor loaded it.`,
   };
 }
 

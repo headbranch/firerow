@@ -21,8 +21,8 @@ export function Toolbar() {
         <Input
           type="search"
           className="w-64 bg-background pl-8"
-          placeholder="Search ids and values"
-          aria-label="Search ids and values"
+          placeholder={`Search ${s.model.paths ? 'paths' : 'ids'} and values`}
+          aria-label={`Search ${s.model.paths ? 'paths' : 'ids'} and values`}
           value={s.q}
           onChange={(e) => { s.q = e.target.value; s.emit(); }}
         />

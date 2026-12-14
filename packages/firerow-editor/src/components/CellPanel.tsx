@@ -51,10 +51,10 @@ export function CellPanel({ gridBox }: { gridBox: RefObject<HTMLDivElement | nul
       className="cell-panel fixed z-50 flex max-h-[360px] w-80 flex-col gap-2 overflow-y-auto rounded-lg border bg-popover p-3 text-sm shadow-lg"
       style={{ left: pos.left, top: pos.top, visibility: pos.hidden ? 'hidden' : undefined }}
       role="dialog"
-      aria-label={c ? c.field : 'Document id'}
+      aria-label={c ? c.field : s.model.paths ? 'Document path' : 'Document id'}
     >
       <div className="flex items-center justify-between gap-2">
-        <span className="mono truncate text-muted-foreground">{c ? `${c.field} · ${typeLabel(c)}` : '_id · document id'}</span>
+        <span className="mono truncate text-muted-foreground">{c ? `${c.field} · ${typeLabel(c)}` : s.model.paths ? '_path · document path' : '_id · document id'}</span>
         {c && (
           <Button size="sm" variant="outline" className="h-7 text-destructive" onMouseDown={noFocus} onClick={keep('')} title="This document will have no such field (Delete key)">
             Remove field

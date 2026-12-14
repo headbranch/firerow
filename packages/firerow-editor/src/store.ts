@@ -190,7 +190,7 @@ export class EditorStore {
     const r = this.model.row(this.sel.key);
     if (!r || !this.canEdit(r, this.sel.col)) {
       if (r?.status === 'deleted') toast('Restore the document first to edit it.');
-      else if (r && this.sel.col === ID) toast('Ids of documents already in Firestore can\'t be changed.');
+      else if (r && this.sel.col === ID) toast(`${this.model.paths ? 'Paths' : 'Ids'} of documents already in Firestore can't be changed.`);
       return;
     }
     const col = this.sel.col;
@@ -231,10 +231,29 @@ export class EditorStore {
   addDocument(): void {
     if (this.editing) this.commitEdit(false);
     this.q = '';
-    const r = this.model.addRow();
+    const r = this.model.addRow(this.newPathPrefix());
     this.changed();
     this.select(r.key, ID);
     this.startEdit();
+  }
+
+  /** With several collections, a new document starts in the selected row's collection. */
+  private newPathPrefix(): string {
+    const all = this.sheet?.collections;
+    if (!all?.length) return '';
+    const at = this.sel && this.model.row(this.sel.key);
+    const id = at?.id.trim() ?? '';
+    const own = all.filter((c) => id.startsWith(`${c.name}/`)).sort((a, b) => b.name.length - a.name.length)[0];
+    return `${(own ?? all[0]).name}/`;
+  }
+
+  /** The id column's name: _id, or _path with several collections. */
+  get idName(): string { return this.model.paths ? '_path' : '_id'; }
+
+  /** Where saving writes, for messages. */
+  where(files?: string[]): string {
+    const list = files ?? this.sheet?.collections?.map((c) => c.file) ?? (this.sheet ? [this.sheet.file] : []);
+    return list.length === 1 ? list[0] : `${list.length} CSV files`;
   }
 
   addField(name: string, type: FieldType | 'auto', fill: string): void {
@@ -412,9 +431,10 @@ export class EditorStore {
       this.outside = false;
       this.changed();
       const n = this.problems.count;
+      const to = res.files.length ? `Saved to ${this.where(res.files)}` : 'Saved (the CSVs already had these values)';
       toast.success(n
-        ? `Saved to ${this.sheet?.file}. Fix the ${n} problem${n === 1 ? '' : 's'} before pushing.`
-        : `Saved to ${this.sheet?.file}. Run firerow push when you're ready.`);
+        ? `${to}. Fix the ${n} problem${n === 1 ? '' : 's'} before pushing.`
+        : `${to}. Run firerow push when you're ready.`);
     } catch (e) {
       if (e instanceof ApiError && e.status === 409 && e.body.hash) { this.outside = true; this.emit(); }
       this.handleError(e);
@@ -455,7 +475,7 @@ export class EditorStore {
       const now = (await api.hash()).hash;
       if (this.offline) { this.offline = false; this.emit(); }
       if (now === this.hash) return;
-      if (!this.model.dirty && !this.editing) await this.load('Reloaded: the CSV was changed by another program.');
+      if (!this.model.dirty && !this.editing) await this.load(`Reloaded: ${this.model.paths ? 'a CSV' : 'the CSV'} was changed by another program.`);
       else if (!this.outside) { this.outside = true; this.emit(); }
     } catch (e) {
       this.handleError(e);

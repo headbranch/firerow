@@ -4,14 +4,14 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { CellError, decodeCell, encodeCell, encodeGuessed, FIELD_TYPES, formatHeader, guessCell, type Column } from '../codec.js';
-import { CONFLICT_START, computePlan, PlanError } from '../diff.js';
+import { CONFLICT_START, computePlan, PlanError, type Plan } from '../diff.js';
 import { isOpen, readConflicts, type SavedConflict } from '../conflicts.js';
 import { csvPath, snapshotPath } from '../paths.js';
 import type { Snapshot } from '../snapshot.js';
 import { readSnapshot } from '../snapshot.js';
 import { ID_COLUMN, parseCsv, rowsToCsv, type Table } from '../table.js';
 import { cmd } from '../ui.js';
-import type { CheckResult, Problem, Sheet, SheetColumn, SheetEdit, SheetPatch, SheetRow } from './protocol.js';
+import type { CheckResult, PlanSummary, Problem, Sheet, SheetColumn, SheetEdit, SheetPatch, SheetRow } from './protocol.js';
 
 export const hashBytes = (b: Buffer) => crypto.createHash('sha1').update(b).digest('hex');
 
@@ -77,9 +77,8 @@ export function editToTable(edit: SheetEdit): Table {
   };
 }
 
-/** Check an edited sheet like `firerow push` would, pointing at the cell when a problem is in one. */
 /** What's wrong with one cell's text in a column, if anything. */
-function cellProblem(text: string, type: Column['type'], guessed: boolean): string | undefined {
+export function cellProblem(text: string, type: Column['type'], guessed: boolean): string | undefined {
   if (text === '') return undefined;
   if (text.trimStart().startsWith(CONFLICT_START)) return 'Unresolved conflict from a merging pull: pick the value you want.';
   try {
@@ -146,60 +145,103 @@ export function expandPatch(base: BaseSheet, patch: SheetPatch): { edit: SheetEd
   return { edit: { columns: patch.columns, rows }, reuse: { base, from: patch.from, baseRow: Int32Array.from(baseRow) } };
 }
 
+/** Check an edited sheet like `firerow push` would, pointing at the cell when a problem is in one. */
 export function checkEdit(snap: Snapshot, edit: SheetEdit, reuse?: Reuse): CheckResult {
   const problems: Problem[] = [...checkShape(edit)];
   if (problems.length) return { problems };
 
   const pulledType = new Map(snap.columns.map((c) => [c.field, c.type]));
-  const guessed = edit.columns.map((c) => c.bare && !pulledType.has(c.field));
+  const ids: Problem[] = [];
+  edit.rows.forEach((r, row) => {
+    const message = idProblem(r.id.trim());
+    if (message) ids.push({ row, message });
+    else if (r.id.includes('/')) ids.push({ row, message: `Document id "${r.id.trim()}" can't contain "/".` });
+  });
+  problems.push(...byRow(ids, checkCells(edit, edit.columns.map((c) => c.bare && !pulledType.has(c.field)), reuse)));
+  problems.push(...duplicates(edit, (id) => id, 'Document id'));
+  if (problems.length) return { problems };
+
+  try {
+    return { problems: [], plan: summarize([computePlan(snap, editToTable(edit))]) };
+  } catch (e) {
+    if (!(e instanceof PlanError)) throw e;
+    return { problems: planProblems(e) };
+  }
+}
+
+/** Row problems, then cell problems, merged in row order (both lists are in row order already). */
+export function byRow(rows: Problem[], cells: Problem[]): Problem[] {
+  const out: Problem[] = [];
+  let i = 0, j = 0;
+  while (i < rows.length || j < cells.length) {
+    if (j >= cells.length || (i < rows.length && rows[i].row! <= cells[j].row!)) out.push(rows[i++]);
+    else out.push(cells[j++]);
+  }
+  return out;
+}
+
+/** What's wrong with a document id, if anything ("" is fine: an automatic id). */
+export function idProblem(id: string): string | undefined {
+  if (id === '.' || id === '..') return `Document id "${id}" isn't allowed.`;
+  if (/^__.*__$/.test(id)) return `Ids like "${id}" are reserved by Firestore.`;
+  return undefined;
+}
+
+/** Problems in the cells; `guessed` says which columns have each value's type guessed. */
+export function checkCells(edit: SheetEdit, guessed: boolean[], reuse?: Reuse): Problem[] {
+  const problems: Problem[] = [];
   // For rows taken unchanged from the base, look the cell's problem up instead of decoding it again.
   const known = reuse && edit.columns.map((c, col) => (reuse.from[col] < 0 ? undefined : reuse.base.cellProblems(reuse.from[col], c.type, guessed[col])));
   edit.rows.forEach((r, row) => {
-    const id = r.id.trim();
-    if (id === '.' || id === '..') problems.push({ row, message: `Document id "${id}" isn't allowed.` });
-    else if (/^__.*__$/.test(id)) problems.push({ row, message: `Ids like "${id}" are reserved by Firestore.` });
-    else if (id.includes('/')) problems.push({ row, message: `Document id "${id}" can't contain "/".` });
     const b = reuse ? reuse.baseRow[row] : -1;
     r.cells.forEach((text, col) => {
       const message = b >= 0 ? (known![col] ? known![col]!.get(b) : undefined) : cellProblem(text, edit.columns[col].type, guessed[col]);
       if (message) problems.push({ row, col, message });
     });
   });
-  const seen = new Map<string, number>();
+  return problems;
+}
+
+/** Rows whose key is used by an earlier row; rows with a blank id, or no key, are skipped. */
+export function duplicates(edit: SheetEdit, key: (id: string) => string | undefined, what: string): Problem[] {
+  const problems: Problem[] = [];
+  const seen = new Set<string>();
   edit.rows.forEach((r, row) => {
     const id = r.id.trim();
     if (!id) return;
-    if (seen.has(id)) problems.push({ row, message: `Document id "${id}" is used twice.` });
-    else seen.set(id, row);
+    const k = key(id);
+    if (k === undefined) return;
+    if (seen.has(k)) problems.push({ row, message: `${what} "${id}" is used twice.` });
+    else seen.add(k);
   });
-  if (problems.length) return { problems };
+  return problems;
+}
 
-  try {
-    const plan = computePlan(snap, editToTable(edit));
-    return {
-      problems: [],
-      plan: {
-        creates: plan.creates.length,
-        updates: plan.updates.length,
-        deletes: plan.deletes.length,
-        droppedColumns: plan.droppedColumns.filter((d) => !plan.renames.some((r) => r.from === d.field)).map((d) => d.field),
-        renames: plan.renames.map((r) => ({ from: r.from, to: r.to })),
-      },
-    };
-  } catch (e) {
-    if (!(e instanceof PlanError)) throw e;
-    // Problems found only by the whole-sheet checks (like an edited _id): point at the row by line.
-    return {
-      problems: e.problems.map((message) => {
-        const line = /^line (\d+)/.exec(message);
-        return line ? { row: Number(line[1]) - 2, message: capitalize(message.replace(/^line \d+(, column "[^"]*")?: /, '')) } : { message };
-      }),
-    };
+/** The counts `firerow status` shows, over one or more collections' plans. */
+export function summarize(plans: Plan[]): PlanSummary {
+  const dropped = new Set<string>();
+  const renames = new Map<string, { from: string; to: string }>();
+  let creates = 0, updates = 0, deletes = 0;
+  for (const plan of plans) {
+    creates += plan.creates.length;
+    updates += plan.updates.length;
+    deletes += plan.deletes.length;
+    for (const d of plan.droppedColumns) if (!plan.renames.some((r) => r.from === d.field)) dropped.add(d.field);
+    for (const r of plan.renames) renames.set(`${r.from}\0${r.to}`, { from: r.from, to: r.to });
   }
+  return { creates, updates, deletes, droppedColumns: [...dropped], renames: [...renames.values()] };
+}
+
+/** Problems found only by the whole-sheet checks (like an edited _id), pointing at the row by line. */
+export function planProblems(e: PlanError): Problem[] {
+  return e.problems.map((message) => {
+    const line = /^line (\d+)/.exec(message);
+    return line ? { row: Number(line[1]) - 2, message: capitalize(message.replace(/^line \d+(, column "[^"]*")?: /, '')) } : { message };
+  });
 }
 
 /** Problems with the sheet's structure, which the editor itself should never produce. */
-function checkShape(edit: SheetEdit): Problem[] {
+export function checkShape(edit: SheetEdit): Problem[] {
   const problems: Problem[] = [];
   const fields = new Set<string>();
   for (const c of edit.columns) {
@@ -222,7 +264,6 @@ export function editToCsv(edit: SheetEdit): string {
 /** A request body that isn't a sheet. */
 export class BadRequest extends Error {}
 
-/** Check that a request body has the shape of a SheetEdit before using it. */
 /** A patch's shape, before it's expanded (which checks it against its base). */
 export function isPatch(body: unknown): body is SheetPatch {
   const b = body as SheetPatch;

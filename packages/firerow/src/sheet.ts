@@ -10,7 +10,7 @@ import {
   CellError, decodeCell, encodeCell, formatHeader, inferColumnType, parseHeader,
   type Column, type FieldType, type PValue,
 } from './codec.js';
-import { canonical, computePlan, CONFLICT_START, PlanError } from './diff.js';
+import { canonical, computePlan, CONFLICT_START, PlanError, type Plan } from './diff.js';
 import { parseCollectionPath, isPattern } from './paths.js';
 import type { Snapshot } from './snapshot.js';
 import { ID_COLUMN, parseCsv, rowsToCsv, type Table } from './table.js';
@@ -103,7 +103,7 @@ export function buildSheet(sources: SheetSource[], documents?: Map<string, Set<s
 }
 
 /** Does every value fit this column type (so the collection can keep it)? */
-const fits = (type: FieldType, values: PValue[]) =>
+export const fits = (type: FieldType, values: PValue[]) =>
   type === 'any' || values.every((v) => v.t === type || (v.t === 'null' && type !== 'string'));
 
 /**
@@ -242,21 +242,32 @@ export function splitSheet(text: string | Buffer, layout: SheetLayout, current?:
  */
 export function checkSplit(files: Map<string, string>, snapshots: Map<string, Snapshot>): string[] {
   const problems: string[] = [];
-  const created: { path: string; sig: string }[] = [];
-  const deleted = new Map<string, string>(); // signature → path
-  const sig = (fields: Record<string, PValue>) => canonical({ t: 'map', v: fields });
-
+  const plans: { name: string; snap: Snapshot; plan: Plan }[] = [];
   for (const [name, text] of files) {
     const snap = snapshots.get(name)!;
     try {
-      const plan = computePlan(snap, parseCsv(text, name));
-      for (const c of plan.creates) if (Object.keys(c.fields).length) created.push({ path: `${name}/${c.id ?? ''}`, sig: sig(c.fields) });
-      for (const d of plan.deletes) deleted.set(sig(snap.docs.find((x) => x.id === d.id)!.fields), `${name}/${d.id}`);
+      plans.push({ name, snap, plan: computePlan(snap, parseCsv(text, name)) });
     } catch (e) {
       if (!(e instanceof PlanError)) throw e;
       // Line numbers there refer to the collection's own file, not the sheet — drop them.
       problems.push(...e.problems.map((p) => `${name}: ${p.replace(/^line \d+(: |, )/, '')}`));
     }
+  }
+  return [...problems, ...findMoves(plans)];
+}
+
+/**
+ * Documents that look moved to another collection: one deleted and one created elsewhere with
+ * exactly the same fields. Documents can't move — that would be a delete plus a copy.
+ */
+export function findMoves(plans: { name: string; snap: Snapshot; plan: Plan }[]): string[] {
+  const problems: string[] = [];
+  const created: { path: string; sig: string }[] = [];
+  const deleted = new Map<string, string>(); // signature → path
+  const sig = (fields: Record<string, PValue>) => canonical({ t: 'map', v: fields });
+  for (const { name, snap, plan } of plans) {
+    for (const c of plan.creates) if (Object.keys(c.fields).length) created.push({ path: `${name}/${c.id ?? ''}`, sig: sig(c.fields) });
+    for (const d of plan.deletes) deleted.set(sig(snap.docs.find((x) => x.id === d.id)!.fields), `${name}/${d.id}`);
   }
   for (const c of created) {
     const from = deleted.get(c.sig);

@@ -66,7 +66,9 @@ export function App() {
               <h1 className="mono text-xl font-semibold">{sheet?.collection ?? 'Loading…'}</h1>
               {sheet && (
                 <p className="text-muted-foreground">
-                  {sheet.partial ? 'Partial copy' : 'Whole collection'} · {docs.toLocaleString()} document{docs === 1 ? '' : 's'} pulled {timeAgo(sheet.pulledAt)}
+                  {sheet.collections
+                    ? `${sheet.collections.length} collections${sheet.partial ? ', some partly pulled' : ''}`
+                    : sheet.partial ? 'Partial copy' : 'Whole collection'} · {docs.toLocaleString()} document{docs === 1 ? '' : 's'} pulled {timeAgo(sheet.pulledAt)}
                   {sheet.projectId ? ` from ${sheet.projectId}` : ''}
                 </p>
               )}
@@ -82,7 +84,7 @@ export function App() {
                   <span>firerow isn't running anymore, so edits can't be saved. Start it again with <code>firerow edit --web</code>, then reload this page.</span>
                 ) : (
                   <>
-                    <span>{sheet?.file} was changed by another program since it was loaded. Saving here would overwrite that, so it's refused.</span>
+                    <span>{sheet?.collections ? 'One of the CSVs' : sheet?.file} was changed by another program since it was loaded. Saving here would overwrite that, so it's refused.</span>
                     <Button size="sm" variant="outline" onClick={() => void s.load('Reloaded.')}>Reload it (lose my unsaved edits)</Button>
                   </>
                 )}

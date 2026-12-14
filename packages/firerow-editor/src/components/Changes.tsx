@@ -35,7 +35,7 @@ export function Changes() {
       const who = r.id || '(new)';
       const go = (col: number, row: Row = r) => () => s.reveal(row, col);
       for (const m of s.problems.row(r.key)) add('!', who, '', m, go(ID));
-      if (r.status === 'new') add('+', who, '', r.id ? 'new document' : 'new document (auto id)', go(ID));
+      if (r.status === 'new') add('+', who, '', s.model.blankId(r.id) ? 'new document (auto id)' : 'new document', go(ID));
       else if (r.status === 'deleted') add('-', who, '', 'deleted', go(ID));
       r.cells.forEach((text, j) => {
         const err = s.problems.cell(r.key, j);

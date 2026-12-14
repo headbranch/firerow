@@ -36,6 +36,8 @@ export class Model {
   private savedAt = 0;
   /** The hash of the sheet as loaded: patches are relative to it. */
   baseHash = '';
+  /** Several collections are open: rows are identified by document path, not id. */
+  paths = false;
   /** Bumped on every change, so views know to recompute. */
   version = 0;
 
@@ -49,6 +51,7 @@ export class Model {
       base: r.status === 'deleted' ? undefined : { index: inCsv++, id: r.id, cells: r.cells },
     }));
     this.baseHash = sheet.hash;
+    this.paths = !!sheet.collections;
     this.byKey = new Map(this.rows.map((r) => [r.key, r]));
     this.history = [];
     this.at = this.savedAt = 0;
@@ -123,8 +126,9 @@ export class Model {
     this.run({ label: 'id', redo: () => { r.id = id; }, undo: () => { r.id = before; } });
   }
 
-  addRow(): Row {
-    const r: Row = { key: this.nextKey++, id: '', cells: this.cols.map(() => ''), status: 'new' };
+  /** Add a new document; `id` starts it off (with several collections, its collection's path and "/"). */
+  addRow(id = ''): Row {
+    const r: Row = { key: this.nextKey++, id, cells: this.cols.map(() => ''), status: 'new' };
     this.run({ label: 'new document', redo: () => { this.rows.push(r); this.byKey.set(r.key, r); }, undo: () => { this.rows.splice(this.rows.indexOf(r), 1); this.byKey.delete(r.key); } });
     return r;
   }
@@ -203,7 +207,13 @@ export class Model {
 
   /** Rows that stay in the CSV, in order; new rows left completely blank are skipped. */
   savedRows(): Row[] {
-    return this.rows.filter((r) => r.status !== 'deleted' && !(r.status === 'new' && !r.id.trim() && r.cells.every((c) => c === '')));
+    return this.rows.filter((r) => r.status !== 'deleted' && !(r.status === 'new' && this.blankId(r.id) && r.cells.every((c) => c === '')));
+  }
+
+  /** An id that names no document yet: blank, or (with several collections) just a collection's path. */
+  blankId(id: string): boolean {
+    const t = id.trim();
+    return !t || (this.paths && t.endsWith('/'));
   }
 
   /** The sheet as changes from the loaded one: rows left as they were are sent as runs of indexes. */

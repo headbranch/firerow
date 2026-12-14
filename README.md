@@ -6,7 +6,7 @@ Edit Firestore collections as CSV files. Pull a collection, edit it in the brows
 spreadsheet, then push your changes to Firestore. Pushes are checked field by field for conflicts
 with other people's changes, and every push can be undone.
 
-![The browser editor showing an employees collection: a changed salary and department are highlighted, a new employee row is marked NEW, a deleted one is struck through and marked DELETED, and the changes list below summarizes all four.](docs/editor.png)
+![The browser editor showing an employees collection: a changed salary and department are highlighted, a new employee row is marked NEW, a deleted one is struck through and marked DELETED, and the changes list below summarizes all four.](https://raw.githubusercontent.com/headbranch/firerow/main/docs/editor.png)
 
 ```bash
 firerow init              # connect this folder to your Firebase project
@@ -225,10 +225,10 @@ changing the editor; `firerow edit` serves the repo's build. When the CLI is pac
 `prepack` builds the editor and copies it into the package, along with this README.
 
 **Releasing:** `npm run release` runs the tests, asks for the version, then commits, tags and
-pushes. The tag triggers the [Publish workflow](.github/workflows/publish.yml), which publishes
+pushes. The tag triggers the [Publish workflow](https://github.com/headbranch/firerow/blob/main/.github/workflows/publish.yml), which publishes
 to npm through trusted publishing (no token needed) and creates the GitHub release. Don't run
 `npm publish` yourself.
 
 ## License
 
-[MIT](LICENSE)
+[MIT](https://github.com/headbranch/firerow/blob/main/LICENSE)

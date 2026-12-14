@@ -71,9 +71,10 @@ Name documents instead (`firerow edit users/alice users/bob --web`) to edit just
 can't be added, removed or given another path, and the rest of each collection keeps its values:
 removing a field in the grid removes it from these documents only.
 
-The editor listens only on `127.0.0.1`, and the link firerow prints carries a one-time key that
-only that run accepts. If another program changes the CSV while it's open, the editor reloads it,
-or, if you have unsaved edits, refuses to overwrite it. Press Ctrl+C in the terminal to stop it.
+The editor listens only on this machine (`localhost`), on port 4848 (or the next free one;
+`--port` picks an exact port), and the link firerow prints carries a one-time key that only that
+run accepts. If another program changes the CSV while it's open, the editor reloads it, or, if you
+have unsaved edits, refuses to overwrite it. Press Ctrl+C in the terminal to stop it.
 
 Commands take one or more collections, separated by spaces (`firerow pull users staff`),
 including `*` patterns for subcollections (`"users/*/orders"`). With none, they act on everything

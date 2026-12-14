@@ -1,6 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import http from 'node:http';
+import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import { buildColumns, docsToCsv, writeCsv } from '../src/table.js';
@@ -222,5 +224,58 @@ test('web: the server takes patches, and says so when it no longer has the sheet
     assert.equal(text.trim().split(/\r?\n/).length, 4);
   } finally {
     await server.close();
+  }
+});
+
+test('web: the editor takes the next free port when its usual one is taken; an exact --port is refused instead', async () => {
+  const { root } = workspace();
+  const assets = fs.mkdtempSync(path.join(os.tmpdir(), 'firerow-assets-'));
+  fs.writeFileSync(path.join(assets, 'index.html'), '<!doctype html><title>t</title>');
+  // Something else already listens on the first port tried.
+  const taken = net.createServer();
+  await new Promise<void>((resolve) => taken.listen(0, '127.0.0.1', () => resolve()));
+  const first = (taken.address() as net.AddressInfo).port;
+  const servers: Awaited<ReturnType<typeof serveEditor>>[] = [];
+  try {
+    const a = await serveEditor({ root, segs: ['employees'], assets, firstPort: first });
+    servers.push(a);
+    const port = Number(new URL(a.url).port);
+    assert.ok(port !== first, 'not the taken port');
+    assert.equal((await fetch(a.url.replace(/#.*$/, ''))).status, 200);
+    await assert.rejects(serveEditor({ root, segs: ['employees'], assets, port: first }), /Port \d+ is already in use/);
+  } finally {
+    for (const s of servers) await s.close();
+    taken.close();
+  }
+});
+
+test('web: the editor answers on localhost, 127.0.0.1 and ::1, and moves on when a port is taken on ::1 only', async (t) => {
+  const { root } = workspace();
+  const assets = fs.mkdtempSync(path.join(os.tmpdir(), 'firerow-assets-'));
+  fs.writeFileSync(path.join(assets, 'index.html'), '<!doctype html><title>t</title>');
+  const get = (host: string, port: number, hostHeader: string) => new Promise<number>((resolve, reject) => {
+    http.get({ host, port, path: '/', headers: { Host: hostHeader } }, (res) => { res.resume(); resolve(res.statusCode!); }).on('error', reject);
+  });
+  // Some other program listens on ::1 only, at the first port tried.
+  const taken = net.createServer();
+  const ipv6 = await new Promise<boolean>((resolve) => {
+    taken.once('error', () => resolve(false));
+    taken.listen(0, '::1', () => resolve(true));
+  });
+  if (!ipv6) return t.skip('no IPv6 loopback on this machine');
+  const first = (taken.address() as net.AddressInfo).port;
+  const server = await serveEditor({ root, segs: ['employees'], assets, firstPort: first });
+  try {
+    const url = new URL(server.url);
+    assert.equal(url.hostname, 'localhost');
+    const port = Number(url.port);
+    assert.notEqual(port, first, 'skipped the port taken on ::1');
+    assert.equal(await get('127.0.0.1', port, `localhost:${port}`), 200);
+    assert.equal(await get('::1', port, `localhost:${port}`), 200);
+    assert.equal(await get('::1', port, `[::1]:${port}`), 200);
+    assert.equal(await get('::1', port, `evil.example:${port}`), 403);
+  } finally {
+    await server.close();
+    taken.close();
   }
 });

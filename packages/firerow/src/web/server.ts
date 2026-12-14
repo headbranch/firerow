@@ -1,4 +1,4 @@
-// A local HTTP server for the browser editor. It listens on 127.0.0.1 only, and every
+// A local HTTP server for the browser editor. It listens on loopback only (127.0.0.1 and ::1), and every
 // API call needs the random token from the URL firerow opens, so other sites and other
 // users of the machine can't read or change the CSV through it.
 import crypto from 'node:crypto';
@@ -32,12 +32,20 @@ export interface ServeOptions {
   /** Only these documents of the collections, by collection path. */
   documents?: Map<string, Set<string>>;
   projectId?: string;
+  /** Exactly this port: refused if it's taken. Without it, DEFAULT_PORT or the next free one. */
   port?: number;
+  /** Where the search for a free port starts, when `port` isn't given. */
+  firstPort?: number;
   /** The editor's files; found next to firerow by default. */
   assets?: string;
 }
 
 const MAX_BODY = 256 * 1024 * 1024;
+
+/** The editor's usual port, so its address stays the same from run to run. */
+export const DEFAULT_PORT = 4848;
+/** Ports tried after it (4849, 4850…) when it's taken, before any free port will do. */
+const PORT_TRIES = 20;
 const TYPES: Record<string, string> = {
   '.html': 'text/html; charset=utf-8',
   '.js': 'text/javascript; charset=utf-8',
@@ -78,14 +86,14 @@ export async function serveEditor(opts: ServeOptions): Promise<EditorServer> {
   }
   const stale = (res: http.ServerResponse) => send(res, 409, { error: 'The editor\'s copy of the sheet is out of date.', stale: true });
 
-  const server = http.createServer((req, res) => {
+  const onRequest = (req: http.IncomingMessage, res: http.ServerResponse) => {
     handle(req, res).catch((e: Error) => send(res, e instanceof BadRequest ? 400 : 500, { error: e.message.replace(/\x1b\[[0-9;]*m/g, '') }));
-  });
+  };
 
   async function handle(req: http.IncomingMessage, res: http.ServerResponse): Promise<void> {
     // DNS rebinding: a page on another site that resolves its name to 127.0.0.1 still sends its own Host.
     const host = req.headers.host ?? '';
-    if (host !== `127.0.0.1:${port}` && host !== `localhost:${port}`) return send(res, 403, { error: 'Wrong host.' });
+    if (host !== `localhost:${port}` && host !== `127.0.0.1:${port}` && host !== `[::1]:${port}`) return send(res, 403, { error: 'Wrong host.' });
     const url = new URL(req.url ?? '/', `http://${host}`);
 
     if (!url.pathname.startsWith('/api/')) {
@@ -145,18 +153,71 @@ export async function serveEditor(opts: ServeOptions): Promise<EditorServer> {
     }
   }
 
-  await new Promise<void>((resolve, reject) => {
-    server.once('error', reject);
-    server.listen(opts.port ?? 0, '127.0.0.1', () => resolve());
-  });
-  port = (server.address() as { port: number }).port;
+  let servers: http.Server[] = [];
+  if (opts.port !== undefined) {
+    try {
+      servers = await listenLoopback(onRequest, opts.port);
+    } catch (e) {
+      if ((e as NodeJS.ErrnoException).code !== 'EADDRINUSE') throw e;
+      throw new Error(`Port ${opts.port} is already in use. Pick another with --port, or leave it out to use a free one.`);
+    }
+  } else {
+    // The usual port, or the next free one after it (another editor may be running); then any.
+    const first = opts.firstPort ?? DEFAULT_PORT;
+    const tries = [...Array.from({ length: PORT_TRIES + 1 }, (_, i) => first + i), 0];
+    for (const p of tries) {
+      try {
+        servers = await listenLoopback(onRequest, p);
+        break;
+      } catch (e) {
+        if ((e as NodeJS.ErrnoException).code !== 'EADDRINUSE' || p === 0) throw e;
+      }
+    }
+  }
+  port = (servers[0].address() as { port: number }).port;
 
   return {
     // The token is in the fragment, which browsers never send to the server or put in logs.
-    url: `http://127.0.0.1:${port}/#t=${token}`,
+    url: `http://localhost:${port}/#t=${token}`,
     dirty: () => dirty,
-    close: () => new Promise((resolve) => { server.closeAllConnections?.(); server.close(() => resolve()); }),
+    close: () => Promise.all(servers.map((server) => new Promise<void>((resolve) => {
+      server.closeAllConnections?.();
+      server.close(() => resolve());
+    }))).then(() => undefined),
   };
+}
+
+/**
+ * Listen on both loopback addresses, since "localhost" may mean either: on 127.0.0.1, and on ::1
+ * where the machine has IPv6. The port counts as taken if either is (otherwise a browser could
+ * reach some other program on [::1] at that port). Port 0 picks a free port on 127.0.0.1 and then
+ * takes the same one on ::1, trying again a few times if that one's taken there.
+ */
+async function listenLoopback(onRequest: http.RequestListener, port: number): Promise<http.Server[]> {
+  for (let attempt = 0; ; attempt++) {
+    const v4 = http.createServer(onRequest);
+    await listen(v4, port, '127.0.0.1');
+    const actual = (v4.address() as { port: number }).port;
+    const v6 = http.createServer(onRequest);
+    try {
+      await listen(v6, actual, '::1');
+      return [v4, v6];
+    } catch (e) {
+      const code = (e as NodeJS.ErrnoException).code;
+      // No IPv6 here: then "localhost" can only mean 127.0.0.1.
+      if (code === 'EADDRNOTAVAIL' || code === 'EAFNOSUPPORT') return [v4];
+      await new Promise<void>((resolve) => v4.close(() => resolve()));
+      if (code !== 'EADDRINUSE' || port !== 0 || attempt >= 5) throw e;
+    }
+  }
+}
+
+function listen(server: http.Server, port: number, host: string): Promise<void> {
+  return new Promise<void>((resolve, reject) => {
+    const failed = (e: Error) => reject(e);
+    server.once('error', failed);
+    server.listen(port, host, () => { server.off('error', failed); resolve(); });
+  });
 }
 
 /** What the editor edits: one collection's CSV, or several collections' CSVs in one grid. */

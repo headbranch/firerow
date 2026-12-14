@@ -1,7 +1,7 @@
 {
 	"name": "firerow",
 	"version": "0.4.0",
-	"description": "Edit Firestore collections as CSV files: pull, edit in any spreadsheet, push back with conflict checks and undo.",
+	"description": "Edit Firestore collections as CSV files: pull a collection, edit it in the browser editor or any spreadsheet, and push your changes with conflict checks and undo.",
 	"keywords": [
 		"firestore",
 		"firebase",

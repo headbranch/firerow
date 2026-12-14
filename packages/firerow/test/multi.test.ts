@@ -171,3 +171,96 @@ test('multi: the server saves several collections, and refuses when any of their
     await server.close();
   }
 });
+
+// ---------- documents sheets ----------
+
+const docs = (...paths: string[]) => {
+  const out = new Map<string, Set<string>>();
+  for (const p of paths) {
+    const i = p.lastIndexOf('/');
+    out.set(p.slice(0, i), (out.get(p.slice(0, i)) ?? new Set()).add(p.slice(i + 1)));
+  }
+  return out;
+};
+
+test('documents: only the named documents are in the grid, and saving them unchanged writes nothing', () => {
+  const { root, csv } = workspace();
+  const before = [csv(A), csv(B)];
+  const multi = new MultiSheet(root, [A, B], 'some orders', undefined, docs('users/u1/orders/o2', 'users/u2/orders/o9'));
+  const sheet = multi.load();
+  assert.equal(sheet.documents, true);
+  assert.deepEqual(sheet.rows.map((r) => [r.id, r.status]), [['users/u1/orders/o2', 'kept'], ['users/u2/orders/o9', 'kept']]);
+  assert.deepEqual(Object.keys(sheet.pulled).sort(), ['users/u1/orders/o2', 'users/u2/orders/o9']);
+  assert.deepEqual(multi.check(asEdit(sheet)).plan, { creates: 0, updates: 0, deletes: 0, droppedColumns: [], renames: [] });
+  assert.deepEqual(multi.save(asEdit(sheet)).files, []);
+  assert.deepEqual([csv(A), csv(B)], before);
+});
+
+test('documents: edits change only the named documents; a field removed in the grid stays for the others', () => {
+  const { root, csv } = workspace();
+  const multi = new MultiSheet(root, [A], 'users/u1/orders/o2', undefined, docs('users/u1/orders/o2'));
+  const sheet = multi.load();
+  const edit = asEdit(sheet);
+  // Remove qty (from o2 only), and add a field only o2 has.
+  const q = col(edit, 'qty');
+  edit.columns.splice(q, 1);
+  edit.rows[0].cells.splice(q, 1);
+  edit.columns.push({ field: 'gift', type: 'boolean', bare: false });
+  edit.rows[0].cells.push('true');
+  edit.rows[0].cells[col(edit, 'item')] = 'red ink';
+  assert.deepEqual(multi.check(edit).plan?.updates, 1);
+  multi.save(edit);
+  const lines = csv(A).replace(/^\uFEFF/, '').split('\r\n');
+  assert.equal(lines[0], '_id,code:number,item:string,qty:number,gift:boolean');
+  assert.equal(lines[1], 'o1,7,pen,2,'); // untouched, still has qty
+  assert.equal(lines[2], 'o2,,red ink,,true');
+});
+
+test('documents: a type changed in the grid changes how the edited cells are read, not the other documents', () => {
+  const { root, csv } = workspace();
+  const multi = new MultiSheet(root, [A], 'users/u1/orders/o2', undefined, docs('users/u1/orders/o2'));
+  const edit = asEdit(multi.load());
+  const j = col(edit, 'item');
+  edit.columns[j].type = 'number';
+  edit.rows[0].cells[j] = '5';
+  multi.save(edit);
+  const lines = csv(A).replace(/^\uFEFF/, '').split('\r\n');
+  // o1's "pen" stays text; o2 now holds the number 5, so the column holds both.
+  assert.match(lines[0], /item:any/);
+  assert.equal(lines[1], 'o1,7,pen,2');
+  assert.equal(lines[2], 'o2,,5,1');
+});
+
+test('documents: rows can\'t be added, moved or removed', () => {
+  const { root, csv } = workspace();
+  const before = csv(A);
+  const multi = new MultiSheet(root, [A, B], 'some orders', undefined, docs('users/u1/orders/o2', 'users/u2/orders/o9'));
+  const sheet = multi.load();
+
+  const added = asEdit(sheet);
+  added.rows.push({ id: 'users/u1/orders/', cells: added.columns.map(() => '') });
+  added.rows[2].cells[col(added, 'item')] = 'cap';
+  assert.match(multi.check(added).problems[0].message, /only edits the documents you opened/);
+
+  const removed = asEdit(sheet);
+  removed.rows.shift();
+  const { problems } = multi.check(removed);
+  assert.equal(problems.length, 1);
+  assert.equal(problems[0].row, undefined);
+  assert.match(problems[0].message, /users\/u1\/orders\/o2 is missing from the sheet/);
+  assert.throws(() => multi.save(removed), SaveRefused);
+  assert.equal(csv(A), before);
+});
+
+test('documents: other rows keep cells that can\'t be read, as they were', () => {
+  const { root, csv } = workspace();
+  // o1 has an unresolved conflict in qty; o2 is edited.
+  const text = csv(A).replace('o1,7,pen,2', 'o1,7,pen,"<<<<<<< local\n2\n=======\n3\n>>>>>>> firestore"');
+  fs.writeFileSync(csvPath(root, A), text);
+  const multi = new MultiSheet(root, [A], 'users/u1/orders/o2', undefined, docs('users/u1/orders/o2'));
+  const edit = asEdit(multi.load());
+  edit.rows[0].cells[col(edit, 'item')] = 'blue ink';
+  multi.save(edit);
+  assert.match(csv(A), /<<<<<<< local\n2\n=======\n3\n>>>>>>> firestore/);
+  assert.match(csv(A), /o2,,blue ink,1/);
+});

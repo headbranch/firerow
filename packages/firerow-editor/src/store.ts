@@ -95,7 +95,7 @@ export class EditorStore {
 
   canEdit(r: Row, col: number): boolean {
     if (r.status === 'deleted') return false;
-    return col === ID ? r.status === 'new' : true;
+    return col === ID ? r.status === 'new' && !this.model.fixedRows : true;
   }
 
   // ---------- selection and editing ----------
@@ -190,7 +190,10 @@ export class EditorStore {
     const r = this.model.row(this.sel.key);
     if (!r || !this.canEdit(r, this.sel.col)) {
       if (r?.status === 'deleted') toast('Restore the document first to edit it.');
-      else if (r && this.sel.col === ID) toast(`${this.model.paths ? 'Paths' : 'Ids'} of documents already in Firestore can't be changed.`);
+      else if (r && this.sel.col === ID) {
+        toast(this.model.fixedRows ? 'Only these documents are open here, so their paths can\'t be changed.'
+          : `${this.model.paths ? 'Paths' : 'Ids'} of documents already in Firestore can't be changed.`);
+      }
       return;
     }
     const col = this.sel.col;
@@ -229,6 +232,7 @@ export class EditorStore {
   }
 
   addDocument(): void {
+    if (this.model.fixedRows) return;
     if (this.editing) this.commitEdit(false);
     this.q = '';
     const r = this.model.addRow(this.newPathPrefix());

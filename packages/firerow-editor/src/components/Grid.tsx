@@ -248,7 +248,7 @@ export function Grid() {
         )}
       </div>
       <div className="flex flex-none items-center gap-3 border-t border-border/60 px-2 py-1">
-        <button type="button" className="ghost-btn" onClick={() => s.addDocument()}><Plus className="size-4" /> New document</button>
+        {!model.fixedRows && <button type="button" className="ghost-btn" onClick={() => s.addDocument()}><Plus className="size-4" /> New document</button>}
         <span className="text-xs text-muted-foreground">
           {shown.length === model.rows.length
             ? `${model.rows.length.toLocaleString()} rows`
@@ -286,7 +286,7 @@ function GridRow({ r, index, cols, range, onCellClick, onCellDown, onCellEnter }
   return (
     <tr className={r.status} data-key={r.key} aria-rowindex={index + 2}>
       <td className="gutter">
-        <button
+        {!s.model.fixedRows && <button
           type="button"
           className="row-act"
           title={act}
@@ -294,7 +294,7 @@ function GridRow({ r, index, cols, range, onCellClick, onCellDown, onCellEnter }
           onClick={() => { if (r.status === 'deleted') s.model.restoreRow(r.key); else s.model.deleteRow(r.key); s.changed(); }}
         >
           {r.status === 'deleted' ? <RotateCcw className="size-3.5" /> : <Trash2 className="size-3.5" />}
-        </button>
+        </button>}
       </td>
       <td
         className={cls('idcol cell', r.status === 'new' && 'editable', rowProblems.length > 0 && 'error', inRange(ID) && 'in-range', sel(ID) && 'sel', editing(ID) && 'editing')}

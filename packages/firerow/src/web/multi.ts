@@ -2,6 +2,10 @@
 // their document path (like the `_path` column of `firerow edit`'s sheet), saved back into
 // each collection's own CSV.
 //
+// With `documents`, only those documents are in the grid (from one collection or several):
+// their rows can't be added, removed or moved, and saving leaves every other row of their
+// collections with the values it had, as `firerow edit <collection>/<id>` does.
+//
 // Cells keep their CSV text, so nothing is re-encoded on the way through. The exception is a
 // field whose type differs between the collections: the grid shows it as a mixed (JSON) column,
 // and on save each collection gets its values back in its own type where they still fit it.
@@ -43,6 +47,12 @@ export class SaveRefused extends Error {}
 /** A row of the edit, assigned to its collection. */
 interface PartRow { id: string; cells: string[]; line: number }
 
+/** A cell read as a value, or kept as its text when it can't be read (a problem the editor shows). */
+interface Value { v?: PValue; raw?: string }
+
+/** Rows outside a documents sheet get lines from here, so their problems aren't taken for a sheet row's. */
+const OTHER_LINE = 1_000_000;
+
 export class MultiSheet {
   /** The collections as last read from disk: what edits are split against. */
   private parts?: Part[];
@@ -57,7 +67,14 @@ export class MultiSheet {
     /** What was asked for, shown as the sheet's title. */
     readonly label: string,
     readonly projectId?: string,
+    /** Only these documents, by collection: a documents sheet. */
+    readonly documents?: Map<string, Set<string>>,
   ) {}
+
+  /** The documents a documents sheet edits, by path. */
+  private named(): Set<string> {
+    return new Set([...this.documents ?? []].flatMap(([c, ids]) => [...ids].map((id) => `${c}/${id}`)));
+  }
 
   get names(): string[] { return this.collections.map((s) => s.join('/')); }
 
@@ -104,23 +121,30 @@ export class MultiSheet {
       const at = columns.map((c) => p.table.columns.findIndex((x) => x.field === c.field));
       const own = (j: number) => ownOf(p, p.table.columns[at[j]].field)!;
       // A field this collection's CSV doesn't have is blank as pulled too: it isn't being changed here.
-      for (const d of p.snap.docs) pulled[`${p.name}/${d.id}`] = columns.map((c, j) => (at[j] < 0 ? '' : encode(c, d.fields[c.field])));
+      const wanted = this.documents?.get(p.name);
+      for (const id of wanted ?? []) {
+        if (!p.table.rows.some((r) => r.id === id)) throw new Error(`${p.name}/${id} isn't in ${p.rel}. Pull it first: firerow pull ${p.name}/${id}`);
+      }
+      for (const d of p.snap.docs) {
+        if (!wanted || wanted.has(d.id)) pulled[`${p.name}/${d.id}`] = columns.map((c, j) => (at[j] < 0 ? '' : encode(c, d.fields[c.field])));
+      }
       const inCsv = new Set<string>();
       for (const r of p.table.rows) {
         if (r.id) inCsv.add(r.id);
+        if (this.documents && !wanted?.has(r.id)) continue;
         const cells = at.map((k, j) => (k < 0 ? '' : this.merged.has(columns[j].field) ? toMixed(r.cells[k], own(j)) : r.cells[k]));
         rows.push({ id: `${p.name}/${r.id}`, cells, status: r.id && pulled[`${p.name}/${r.id}`] ? 'kept' : 'new' });
       }
-      for (const d of p.snap.docs) if (!inCsv.has(d.id)) rows.push({ id: `${p.name}/${d.id}`, cells: pulled[`${p.name}/${d.id}`], status: 'deleted' });
+      if (!this.documents) for (const d of p.snap.docs) if (!inCsv.has(d.id)) rows.push({ id: `${p.name}/${d.id}`, cells: pulled[`${p.name}/${d.id}`], status: 'deleted' });
       for (const c of readConflicts(this.root, p.segs)) {
         const col = columns.find((x) => x.field === c.field);
-        if (col && isOpen(p.table, c)) conflicts.push({ id: `${p.name}/${c.id}`, field: c.field, local: encode(col, c.local), remote: encode(col, c.remote) });
+        if (col && isOpen(p.table, c) && (!wanted || wanted.has(c.id))) conflicts.push({ id: `${p.name}/${c.id}`, field: c.field, local: encode(col, c.local), remote: encode(col, c.remote) });
       }
     }
 
     return {
       collection: this.label,
-      file: `${parts.length} CSV files`,
+      file: parts.length === 1 ? parts[0].rel : `${parts.length} CSV files`,
       projectId: this.projectId,
       // The oldest pull, so the age shown is never better than the truth.
       pulledAt: parts.map((p) => p.snap.pulledAt).sort()[0],
@@ -131,6 +155,7 @@ export class MultiSheet {
       hash: combine(parts.map((p) => [p.name, p.hash])),
       conflicts,
       collections: parts.map((p) => ({ name: p.name, file: p.rel })),
+      ...(this.documents && { documents: true }),
     };
   }
 
@@ -139,9 +164,20 @@ export class MultiSheet {
     const parts = this.parts ?? this.read();
     const rows = new Map(parts.map((p) => [p.name, [] as PartRow[]]));
     const problems: Problem[] = [];
+    const named = this.documents && this.named();
+    const seen = new Set<string>();
     edit.rows.forEach((r, row) => {
       const at = parsePath(r.id);
       if (typeof at === 'string') { problems.push({ row, message: at }); return; }
+      if (named) {
+        const p = `${at.collection}/${at.id}`;
+        if (!at.id || !named.has(p)) {
+          problems.push({ row, message: 'This sheet only edits the documents you opened, so it can\'t add documents or change their paths.' });
+          return;
+        }
+        if (seen.has(p)) return; // reported as used twice
+        seen.add(p);
+      }
       const into = rows.get(at.collection);
       if (!into) {
         const names = parts.map((p) => p.name);
@@ -152,6 +188,9 @@ export class MultiSheet {
       if (bad) { problems.push({ row, message: bad }); return; }
       into.push({ id: at.id, cells: r.cells, line: row + 2 });
     });
+    for (const p of named ?? []) {
+      if (!seen.has(p)) problems.push({ message: `${p} is missing from the sheet. This sheet can't delete documents: delete it in the full collection instead.` });
+    }
     return { rows, problems };
   }
 
@@ -198,7 +237,64 @@ export class MultiSheet {
     // A field no collection has values for would be in no CSV at all: every collection gets it, empty.
     const gainsEmpty = new Set(edit.columns.filter((c, j) => !parts.some((p) => p.table.columns.some((x) => x.field === c.field))
       && !edit.rows.some((r) => r.cells[j] !== '')).map((c) => c.field));
-    return new Map(parts.map((p) => [p, this.partTable(p, rows.get(p.name)!, edit, gainsEmpty)]));
+    return new Map(parts.map((p) => [p, this.documents
+      ? this.documentsTable(p, rows.get(p.name)!, edit, gainsEmpty)
+      : this.partTable(p, rows.get(p.name)!, edit, gainsEmpty)]));
+  }
+
+  /**
+   * A collection's CSV for a documents sheet: every row it had, with the edited documents' values
+   * replaced. Values, not text, are what's kept, so a type changed in the grid only changes how the
+   * edited cells are read; a column changes type only when its values no longer fit it.
+   */
+  private documentsTable(p: Part, edited: PartRow[], edit: SheetEdit, gainsEmpty: Set<string>): { table: Table; text: string } {
+    const byId = new Map(edited.map((r) => [r.id, r]));
+    const readers = edit.columns.map((c) => (c.bare && (this.guessed.get(c.field) ?? true) ? guessCell : (t: string) => decodeCell(t, c.type)));
+    const own = p.table.columns;
+    const rows = p.table.rows.map((r) => {
+      const e = byId.get(r.id);
+      const values = new Map<string, Value>();
+      // An edited document keeps only the fields still in the grid: one removed or renamed there is gone from it.
+      if (e) edit.columns.forEach((c, j) => values.set(c.field, readValue(e.cells[j], readers[j])));
+      else own.forEach((c, k) => values.set(c.field, readValue(r.cells[k], ownReader(ownOf(p, c.field)!))));
+      return { id: r.id, line: e ? e.line : OTHER_LINE + r.line, values };
+    });
+    const has = (f: string) => rows.some((r) => { const x = r.values.get(f); return !!(x?.v || x?.raw); });
+    const fields = [
+      ...own.map((c) => c.field),
+      ...edit.columns.map((c) => c.field).filter((f) => !own.some((c) => c.field === f) && (has(f) || gainsEmpty.has(f))),
+    ];
+
+    const columns: Column[] = [];
+    const untyped = new Set<string>();
+    const cellsOf: string[][] = rows.map(() => []);
+    for (const field of fields) {
+      const values = rows.flatMap((r) => { const v = r.values.get(field)?.v; return v ? [v] : []; });
+      const o = ownOf(p, field);
+      const sc = edit.columns.find((c) => c.field === field);
+      let type: FieldType;
+      let bare = false;
+      let enc: (v: PValue) => string;
+      if (o?.guessed || (!o && sc && sc.bare && (this.guessed.get(field) ?? true))) {
+        type = 'string'; bare = true; enc = encodeGuessed;
+      } else {
+        const wanted = o?.type ?? sc?.type ?? 'string';
+        type = fits(wanted, values) ? wanted : inferColumnType(new Set(values.map((v) => v.t)));
+        bare = type === wanted && (o ? o.bare : !!sc?.bare);
+        enc = (v) => encodeCell(v, type);
+      }
+      columns.push({ field, type });
+      if (bare) untyped.add(field);
+      rows.forEach((r, i) => {
+        const x = r.values.get(field);
+        cellsOf[i].push(x?.raw ?? (x?.v ? enc(x.v) : ''));
+      });
+    }
+    const header = [ID_COLUMN, ...columns.map((c) => formatHeader(c, untyped.has(c.field)))];
+    return {
+      table: { columns, rows: rows.map((r, i) => ({ id: r.id, cells: cellsOf[i], line: r.line })), untyped },
+      text: rowsToCsv([header, ...rows.map((r, i) => [r.id, ...cellsOf[i]])]),
+    };
   }
 
   check(edit: SheetEdit, reuse?: Reuse): CheckResult {
@@ -218,7 +314,9 @@ export class MultiSheet {
       } catch (e) {
         if (!(e instanceof PlanError)) throw e;
         // Each collection's table keeps the sheet's line numbers, so these point at the right rows.
-        problems.push(...planProblems(e));
+        // Rows not in a documents sheet are named by their line in the collection's CSV.
+        problems.push(...planProblems(e).map((x) => (x.row !== undefined && x.row + 2 >= OTHER_LINE
+          ? { message: `${p.rel}, line ${x.row + 2 - OTHER_LINE}: ${x.message}` } : x)));
       }
     }
     problems.push(...findMoves(plans).map((message) => ({ message: message.charAt(0).toUpperCase() + message.slice(1) })));
@@ -264,6 +362,14 @@ function ownOf(p: Part, field: string): Own | undefined {
   if (!c) return undefined;
   const bare = !!p.table.untyped?.has(field);
   return { type: c.type, bare, guessed: bare && !p.pulled.has(field) };
+}
+
+const ownReader = (o: Own) => (o.guessed ? guessCell : (t: string) => decodeCell(t, o.type));
+
+function readValue(text: string, read: (t: string) => PValue | undefined): Value {
+  if (text === '') return {};
+  if (text.trimStart().startsWith(CONFLICT_START)) return { raw: text };
+  try { return { v: read(text) }; } catch { return { raw: text }; }
 }
 
 /** A cell of a collection's own column, as JSON for a mixed column. Text that can't be read is kept as it is (and flagged). */

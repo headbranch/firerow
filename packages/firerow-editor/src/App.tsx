@@ -66,7 +66,9 @@ export function App() {
               <h1 className="mono text-xl font-semibold">{sheet?.collection ?? 'Loading…'}</h1>
               {sheet && (
                 <p className="text-muted-foreground">
-                  {sheet.collections
+                  {sheet.documents
+                    ? `Only these documents, from ${sheet.collections!.length === 1 ? sheet.collections![0].name : `${sheet.collections!.length} collections`}`
+                    : sheet.collections
                     ? `${sheet.collections.length} collections${sheet.partial ? ', some partly pulled' : ''}`
                     : sheet.partial ? 'Partial copy' : 'Whole collection'} · {docs.toLocaleString()} document{docs === 1 ? '' : 's'} pulled {timeAgo(sheet.pulledAt)}
                   {sheet.projectId ? ` from ${sheet.projectId}` : ''}

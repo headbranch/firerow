@@ -29,6 +29,8 @@ export interface ServeOptions {
   collections?: string[][];
   /** With several collections: what was asked for, shown as the title. */
   label?: string;
+  /** Only these documents of the collections, by collection path. */
+  documents?: Map<string, Set<string>>;
   projectId?: string;
   port?: number;
   /** The editor's files; found next to firerow by default. */
@@ -172,8 +174,8 @@ interface Source {
 function sourceOf(opts: ServeOptions): Source {
   const collections = opts.collections ?? (opts.segs ? [opts.segs] : []);
   if (!collections.length) throw new Error('No collection to edit.');
-  if (collections.length > 1) {
-    const multi = new MultiSheet(opts.root, collections, opts.label ?? collections.map((s) => s.join('/')).join(', '), opts.projectId);
+  if (collections.length > 1 || opts.documents) {
+    const multi = new MultiSheet(opts.root, collections, opts.label ?? collections.map((s) => s.join('/')).join(', '), opts.projectId, opts.documents);
     return {
       names: multi.names,
       load: () => multi.load(),

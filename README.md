@@ -67,6 +67,10 @@ automatic id. A field whose type differs between the collections shows as mixed 
 collection keeps its own type for it where the values still fit. Saving writes only the CSVs that
 changed, and refuses to save over any of them that another program changed.
 
+Name documents instead (`firerow edit users/alice users/bob --web`) to edit just those. Their rows
+can't be added, removed or given another path, and the rest of each collection keeps its values:
+removing a field in the grid removes it from these documents only.
+
 The editor listens only on `127.0.0.1`, and the link firerow prints carries a one-time key that
 only that run accepts. If another program changes the CSV while it's open, the editor reloads it,
 or, if you have unsaved edits, refuses to overwrite it. Press Ctrl+C in the terminal to stop it.

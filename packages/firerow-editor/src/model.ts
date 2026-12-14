@@ -38,6 +38,8 @@ export class Model {
   baseHash = '';
   /** Several collections are open: rows are identified by document path, not id. */
   paths = false;
+  /** Only some documents are open: rows can't be added, removed or given another path. */
+  fixedRows = false;
   /** Bumped on every change, so views know to recompute. */
   version = 0;
 
@@ -52,6 +54,7 @@ export class Model {
     }));
     this.baseHash = sheet.hash;
     this.paths = !!sheet.collections;
+    this.fixedRows = !!sheet.documents;
     this.byKey = new Map(this.rows.map((r) => [r.key, r]));
     this.history = [];
     this.at = this.savedAt = 0;

@@ -33,6 +33,11 @@ export interface Sheet {
    * their id, and each collection is saved back to its own CSV.
    */
   collections?: SheetFile[];
+  /**
+   * Only some documents are open (with `collections`): their rows can't be added, removed or
+   * given another path, and the rest of each collection is left as it was.
+   */
+  documents?: boolean;
   projectId?: string;
   pulledAt: string;
   /** Only some of the collection's documents were pulled. */

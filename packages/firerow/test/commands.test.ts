@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { newHeader } from '../src/commands/create.js';
+import { chooseEditor } from '../src/commands/edit.js';
 import { unpushedOutside } from '../src/commands/pull.js';
 import { applyPlan, toJson } from '../src/commands/export.js';
 import { computePlan } from '../src/diff.js';
@@ -118,4 +119,21 @@ test('pull --replace: finds the unpushed changes it would drop (rows outside the
   ]);
   // Changes only to rows the pull returned: nothing in the way.
   assert.deepEqual(unpushedOutside(computePlan(snap, parseCsv(rowsToCsv([['_id', 'branch:string'], ...snap.docs.map((d) => [d.id, d.id === 'dwight' ? 'Utica' : (d.fields.branch as { v: string }).v])]), 'x')), keep), []);
+});
+
+test('edit: the browser editor from a terminal, CSV for scripts; --web, --csv, --port and --no-wait choose', () => {
+  // A person at a terminal gets the browser editor; a script, an agent or a pipe gets CSV.
+  assert.equal(chooseEditor({}, true), 'web');
+  assert.equal(chooseEditor({}, false), 'csv');
+  // Asked for by name, either works anywhere.
+  assert.equal(chooseEditor({ csv: true }, true), 'csv');
+  assert.equal(chooseEditor({ web: true }, false), 'web');
+  // --port only means something to the editor; --no-wait only to a sheet.
+  assert.equal(chooseEditor({ port: '5000' }, false), 'web');
+  assert.equal(chooseEditor({ wait: false }, true), 'csv');
+  // Options that contradict each other are refused rather than one quietly winning.
+  assert.throws(() => chooseEditor({ web: true, csv: true }, true), /Pick one: --web or --csv/);
+  assert.throws(() => chooseEditor({ csv: true, port: '5000' }, true), /--port is for the browser editor/);
+  assert.throws(() => chooseEditor({ web: true, wait: false }, true), /--no-wait is for a CSV sheet/);
+  assert.throws(() => chooseEditor({ port: '5000', wait: false }, true), /--no-wait is for a CSV sheet/);
 });

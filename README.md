@@ -2,14 +2,16 @@
 
 [![npm](https://img.shields.io/npm/v/firerow)](https://www.npmjs.com/package/firerow)
 
-Edit Firestore collections as CSV files: pull, edit in any spreadsheet or editor, push back.
-Pushes are checked field by field for conflicts with other people's changes, and every push can
-be undone.
+Edit Firestore collections as CSV files. Pull a collection, edit it in the browser editor or any
+spreadsheet, then push your changes to Firestore. Pushes are checked field by field for conflicts
+with other people's changes, and every push can be undone.
+
+![The browser editor showing an employees collection: a changed salary and department are highlighted, a new employee row is marked NEW, a deleted one is struck through and marked DELETED, and the changes list below summarizes all four.](docs/editor.png)
 
 ```bash
 firerow init              # connect this folder to your Firebase project
 firerow pull employees    # → collections/employees/documents.csv
-# …edit the CSV…
+firerow edit employees    # edit it in the browser (or edit the CSV in any app)
 firerow status            # what you've changed
 firerow push employees    # check for conflicts, confirm, write
 firerow revert            # undo the latest push
@@ -41,7 +43,7 @@ to your project, so keep it out of version control (`init` adds it to `.gitignor
 | `log` | List recent pushes (offline). |
 | `revert` | [Undo](#undoing-a-push) a push — the latest one, or one from `log`. |
 | `create` | Start a new collection: `firerow create products "name:string,price:number"`. |
-| `edit` | Edit several collections in one sheet: `firerow edit "users/*/orders"`. With `--web`, edit them in the [browser editor](#the-browser-editor) instead. |
+| `edit` | Edit collections or documents in the [browser editor](#the-browser-editor): `firerow edit "users/*/orders"`. With `--csv`, in your spreadsheet app instead. |
 | `export` | Collections as JSON. |
 | `untrack` | Stop tracking a collection locally (Firestore isn't touched). |
 
@@ -49,8 +51,8 @@ to your project, so keep it out of version control (`init` adds it to `.gitignor
 
 ### The browser editor
 
-`firerow edit employees --web` opens a pulled collection in an editor that firerow serves on your
-own machine. It knows Firestore's types, so it doesn't do what spreadsheets do to your data:
+`firerow edit employees` opens a pulled collection in an editor that firerow serves on your own
+machine. It knows Firestore's types, so it doesn't do what spreadsheets do to your data:
 leading zeros and long numbers stay as typed, dates keep their nanoseconds, and a missing field,
 an empty string (`""`) and `null` stay three different things.
 
@@ -60,14 +62,14 @@ an empty string (`""`) and `null` stay three different things.
   for the existing documents, or none).
 - Save writes the CSV. Review it with `firerow status`, then `firerow push`, as usual.
 
-Name several collections, or a pattern (`firerow edit "users/*/orders" --web`), to edit them in one
-grid. Rows are then identified by their path (`users/alice/orders/o1`), as in an edit sheet; a new
+Name several collections, or a pattern (`firerow edit "users/*/orders"`), to edit them in one
+grid. Rows are then identified by their path (`users/alice/orders/o1`), as in a CSV sheet; a new
 document starts in the selected row's collection, and ending its path with `/` gives it an
 automatic id. A field whose type differs between the collections shows as mixed (JSON), and each
 collection keeps its own type for it where the values still fit. Saving writes only the CSVs that
 changed, and refuses to save over any of them that another program changed.
 
-Name documents instead (`firerow edit users/alice users/bob --web`) to edit just those. Their rows
+Name documents instead (`firerow edit users/alice users/bob`) to edit just those. Their rows
 can't be added, removed or given another path, and the rest of each collection keeps its values:
 removing a field in the grid removes it from these documents only.
 
@@ -75,6 +77,12 @@ The editor listens only on this machine (`localhost`), on port 4848 (or the next
 `--port` picks an exact port), and the link firerow prints carries a one-time key that only that
 run accepts. If another program changes the CSV while it's open, the editor reloads it, or, if you
 have unsaved edits, refuses to overwrite it. Press Ctrl+C in the terminal to stop it.
+
+To use your spreadsheet app instead, add `--csv`. One collection opens its CSV; several, or some
+documents, open one combined sheet, and firerow waits for you to press Enter to apply it back to
+their CSVs (`--no-wait` to finish later with `firerow edit --apply` or `--cancel`). When edit isn't
+run from a terminal (by a script, an agent or a pipe), it does this without being asked, and
+doesn't wait; `--web` starts the browser editor anyway.
 
 Commands take one or more collections, separated by spaces (`firerow pull users staff`),
 including `*` patterns for subcollections (`"users/*/orders"`). With none, they act on everything
@@ -213,7 +221,7 @@ npm link --workspace firerow     # makes your local build available as `firerow`
 
 The repo is an npm workspace: the CLI is in `packages/firerow`, and the browser editor it serves
 is in `packages/firerow-editor` (React, Vite and shadcn/ui, with its own grid). Run `npm run build` after
-changing the editor; `firerow edit --web` serves the repo's build. When the CLI is packed, its
+changing the editor; `firerow edit` serves the repo's build. When the CLI is packed, its
 `prepack` builds the editor and copies it into the package, along with this README.
 
 **Releasing:** `npm run release` runs the tests, asks for the version, then commits, tags and

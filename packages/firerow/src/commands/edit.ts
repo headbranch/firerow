@@ -11,7 +11,28 @@ import { parsePullArgs, resolveLocal } from '../targets.js';
 import { bold, cmd, dim, green, openFile, readKey, red, yellow } from '../ui.js';
 import { editWeb } from './web.js';
 
-export interface EditOptions { open?: boolean; wait?: boolean; app?: string; apply?: boolean; cancel?: boolean; web?: boolean; port?: string }
+export interface EditOptions { open?: boolean; wait?: boolean; app?: string; apply?: boolean; cancel?: boolean; web?: boolean; csv?: boolean; port?: string }
+
+/**
+ * The browser editor or a CSV sheet. The browser editor is the default for a person at a terminal;
+ * a script, an agent or a pipe gets the CSV flow, since nobody is there to use the browser and stop
+ * the editor. --web and --csv choose either way; --port asks for the editor, --no-wait for a sheet.
+ */
+export function chooseEditor(opts: EditOptions, interactive: boolean): 'web' | 'csv' {
+  if (opts.web && opts.csv) throw new Error('Pick one: --web or --csv.');
+  if (opts.csv) {
+    if (opts.port !== undefined) throw new Error('--port is for the browser editor; leave out --csv.');
+    return 'csv';
+  }
+  if (opts.web || opts.port !== undefined) {
+    if (opts.wait === false) throw new Error('--no-wait is for a CSV sheet: the browser editor runs until you stop it. Add --csv.');
+    return 'web';
+  }
+  if (opts.wait === false) return 'csv';
+  return interactive ? 'web' : 'csv';
+}
+
+const atTerminal = () => Boolean(process.stdin.isTTY && process.stdout.isTTY);
 
 const rel = (f: string) => path.relative(process.cwd(), f);
 
@@ -27,11 +48,7 @@ export async function edit(args: string[], opts: EditOptions): Promise<void> {
     if (!ok) process.exitCode = 1;
     return;
   }
-  if (opts.port !== undefined && !opts.web) throw new Error('--port only works with --web.');
-  if (opts.web) {
-    if (opts.wait === false) throw new Error('--no-wait doesn\'t work with --web: the editor runs until you stop it.');
-    return editWeb(ws, args, opts);
-  }
+  if (chooseEditor(opts, atTerminal()) === 'web') return editWeb(ws, args, opts);
   if (session) {
     throw new Error(`An edit sheet is already open (${session.sheet}).\n`
       + `Finish it first: ${cmd('firerow edit --apply')} to apply it, or ${cmd('firerow edit --cancel')} to throw it away.`);

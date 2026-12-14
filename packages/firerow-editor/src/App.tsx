@@ -61,7 +61,7 @@ export function App() {
         {!api.hasToken() ? (
           <div>
             <h1 className="mono text-xl font-semibold">Open the link firerow printed</h1>
-            <p className="text-muted-foreground">This page needs the link from <code>firerow edit --web</code>, which carries a one-time key.</p>
+            <p className="text-muted-foreground">This page needs the link from <code>firerow edit</code>, which carries a one-time key.</p>
           </div>
         ) : (
           <>
@@ -86,7 +86,7 @@ export function App() {
             {(s.offline || s.outside) && (
               <div role="alert" className="flex flex-none flex-wrap items-center gap-2 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-red-900 dark:border-red-900 dark:bg-red-950/60 dark:text-red-200">
                 {s.offline ? (
-                  <span>firerow isn't running anymore, so edits can't be saved. Start it again with <code>firerow edit --web</code>, then reload this page.</span>
+                  <span>firerow isn't running anymore, so edits can't be saved. Start it again with <code>firerow edit</code>, then reload this page.</span>
                 ) : (
                   <>
                     <span>{sheet?.collections ? 'One of the CSVs' : sheet?.file} was changed by another program since it was loaded. Saving here would overwrite that, so it's refused.</span>

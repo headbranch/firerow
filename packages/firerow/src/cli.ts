@@ -98,15 +98,19 @@ program.command('push')
   .action((c: string[], opts) => push(c, opts));
 
 program.command('edit')
-  .description('edit several collections (or some documents) in one temporary sheet, then apply it back to their CSVs (offline)')
+  .description('edit collections (or some documents) in the browser editor, or with --csv in a CSV sheet (offline)')
   .argument('[paths...]', 'collections, patterns ("<collection>/*/<subcollection>") or documents (<collection>/<id>); default: every pulled collection')
-  .option('--web', 'edit in the browser editor instead (served on localhost until you stop it)')
-  .option('--port <number>', 'with --web: serve the editor on exactly this port (default: 4848, or the next free one)')
-  .option('--app <program>', 'open the sheet with this program instead of the default app')
-  .option('--no-open', "don't open the sheet, just create it")
-  .option('--no-wait', "don't wait — finish later with --apply or --cancel")
-  .option('--apply', 'apply the open sheet to the collection CSVs')
-  .option('--cancel', 'throw the open sheet away')
+  .option('--csv', 'edit a CSV sheet in your spreadsheet app instead of the browser editor')
+  .option('--web', 'use the browser editor even when not run from a terminal (the default from one)')
+  .option('--port <number>', 'serve the browser editor on exactly this port (default: 4848, or the next free one)')
+  .option('--app <program>', 'open the editor or the sheet with this program instead of the default one')
+  .option('--no-open', "don't open the editor or the sheet, just print where it is")
+  .option('--no-wait', "with --csv: don't wait — finish later with --apply or --cancel")
+  .option('--apply', 'apply the open CSV sheet to the collection CSVs')
+  .option('--cancel', 'throw the open CSV sheet away')
+  .addHelpText('after', `
+From a terminal, edit opens the browser editor. Run by a script, an agent or a pipe (no terminal),
+it uses CSV instead, as --csv does, and doesn't wait: a sheet is finished with --apply or --cancel.`)
   .action((c: string[], opts) => edit(c, opts));
 
 program.command('resolve')

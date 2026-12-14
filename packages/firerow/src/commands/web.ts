@@ -1,5 +1,6 @@
-// `firerow edit <collections…> --web`: edit pulled collections in the browser, several at once in one grid.
-// `firerow edit <collection>/<id>… --web`: edit just those documents, leaving the rest of their collections alone.
+// `firerow edit <collections…>`: edit pulled collections in the browser, several at once in one grid.
+// `firerow edit <collection>/<id>…`: edit just those documents, leaving the rest of their collections alone.
+// (The browser editor is edit's default from a terminal; see chooseEditor in edit.ts.)
 import { projectIdOf, type Workspace } from '../config.js';
 import { csvPath } from '../paths.js';
 import { readCsv } from '../table.js';

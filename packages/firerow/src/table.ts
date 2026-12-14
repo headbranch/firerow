@@ -48,8 +48,9 @@ export function docsToCsv(docs: SnapshotDoc[], columns: Column[]): string {
 }
 
 export function rowsToCsv(rows: string[][]): string {
-  // BOM so Excel opens it as UTF-8.
-  return '\uFEFF' + stringify(rows, { record_delimiter: 'windows' });
+  // BOM so Excel opens it as UTF-8. Rows end in \r\n, and csv-stringify only quotes a cell
+  // holding that whole sequence: quote any line break, or other programs split the row at a lone \n.
+  return '\uFEFF' + stringify(rows, { record_delimiter: 'windows', quoted_match: /[\r\n]/ });
 }
 
 export function writeCsv(file: string, content: string): void {

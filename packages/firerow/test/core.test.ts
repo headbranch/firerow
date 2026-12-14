@@ -396,3 +396,12 @@ test('init keeps the key and .firerow/ out of git, without duplicating entries',
   ignoreKeyAndState(root, 'serviceAccount.json'); // both added, starting on a new line
   assert.deepEqual(read(), ['node_modules', 'serviceAccount.json', '.firerow/']);
 });
+
+import { parseCsv, rowsToCsv } from '../src/table.js';
+
+test('cells with any line break are quoted, so other programs keep the row whole', () => {
+  const rows = [['_id', 'note:string'], ['a', 'one\ntwo'], ['b', 'one\rtwo'], ['c', 'one\r\ntwo'], ['d', 'plain']];
+  const text = rowsToCsv(rows);
+  assert.equal(text, '\uFEFF_id,note:string\r\na,"one\ntwo"\r\nb,"one\rtwo"\r\nc,"one\r\ntwo"\r\nd,plain\r\n');
+  assert.deepEqual(parseCsv(text, 't').rows.map((r) => [r.id, ...r.cells]), rows.slice(1));
+});

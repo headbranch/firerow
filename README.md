@@ -210,25 +210,6 @@ document doesn't delete its subcollections (a Firestore rule); `push` warns you 
 Set `FIRESTORE_EMULATOR_HOST` (e.g. `127.0.0.1:8080`) and use a `firerow.config.json` with just a
 project id: `{ "projectId": "demo-my-project" }`.
 
-## Development
-
-```bash
-git clone https://github.com/headbranch/firerow.git && cd firerow
-npm install
-npm test                         # builds and runs the tests
-npm link --workspace firerow     # makes your local build available as `firerow`
-```
-
-The repo is an npm workspace: the CLI is in `packages/firerow`, and the browser editor it serves
-is in `packages/firerow-editor` (React, Vite and shadcn/ui, with its own grid). Run `npm run build` after
-changing the editor; `firerow edit` serves the repo's build. When the CLI is packed, its
-`prepack` builds the editor and copies it into the package, along with this README.
-
-**Releasing:** `npm run release` runs the tests, asks for the version, then commits, tags and
-pushes. The tag triggers the [Publish workflow](https://github.com/headbranch/firerow/blob/main/.github/workflows/publish.yml), which publishes
-to npm through trusted publishing (no token needed) and creates the GitHub release. Don't run
-`npm publish` yourself.
-
 ## License
 
 [MIT](https://github.com/headbranch/firerow/blob/main/LICENSE)
